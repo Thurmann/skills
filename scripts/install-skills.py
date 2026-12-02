@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Install workspace skills into local Codex and Claude Code skill directories, and the
-helper scripts into $WORKSPACE (default ~/workspace)."""
+"""Symlink workspace skills into local Codex and Claude Code skill directories, and the
+helper scripts into $WORKSPACE (default ~/workspace). With --copy, install copies instead."""
 
 from __future__ import annotations
 
@@ -24,9 +24,34 @@ def skill_sources(root: Path) -> list[Path]:
     return result
 
 
-def install_one(source: Path, destination: Path, dry_run: bool) -> None:
+def is_linked(destination: Path, source: Path) -> bool:
+    return destination.is_symlink() and Path(os.readlink(destination)) == source
+
+
+def remove(path: Path) -> None:
+    if path.is_symlink() or not path.is_dir():
+        path.unlink(missing_ok=True)
+    else:
+        shutil.rmtree(path)
+
+
+def stage(source: Path, staging: Path, copy: bool) -> None:
+    if not copy:
+        staging.symlink_to(source)
+    elif source.is_dir():
+        shutil.copytree(source, staging, symlinks=True)
+    else:
+        shutil.copy2(source, staging)
+
+
+def install(source: Path, destination: Path, copy: bool, dry_run: bool) -> None:
+    """Symlink (or with copy, copy) source to destination, replacing whatever is there."""
+    verb = "copy" if copy else "link"
+    if not copy and is_linked(destination, source):
+        print(f"Already linked {source.name} -> {destination}")
+        return
     if dry_run:
-        print(f"Would install {source.name} -> {destination}")
+        print(f"Would {verb} {source.name} -> {destination}")
         return
 
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -34,42 +59,29 @@ def install_one(source: Path, destination: Path, dry_run: bool) -> None:
     backup = destination.parent / f".{destination.name}.backup-{uuid.uuid4().hex}"
     had_destination = destination.exists() or destination.is_symlink()
     try:
-        shutil.copytree(source, staging, symlinks=True)
+        stage(source, staging, copy)
         if had_destination:
             os.replace(destination, backup)
         os.replace(staging, destination)
     except Exception:
-        if had_destination and backup.exists() and not destination.exists():
+        backed_up = backup.exists() or backup.is_symlink()
+        if backed_up and not (destination.exists() or destination.is_symlink()):
             os.replace(backup, destination)
-        if staging.exists():
-            shutil.rmtree(staging)
+        if staging.exists() or staging.is_symlink():
+            remove(staging)
         raise
     if had_destination:
-        if backup.is_symlink() or not backup.is_dir():
-            backup.unlink(missing_ok=True)
-        else:
-            shutil.rmtree(backup)
-    print(f"Installed {source.name} -> {destination}")
-
-
-def install_file(source: Path, destination: Path, dry_run: bool) -> None:
-    if dry_run:
-        print(f"Would install {source.name} -> {destination}")
-        return
-
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    staging = destination.parent / f".{destination.name}.staging-{uuid.uuid4().hex}"
-    try:
-        shutil.copy2(source, staging)
-        os.replace(staging, destination)
-    finally:
-        staging.unlink(missing_ok=True)
-    print(f"Installed {source.name} -> {destination}")
+        remove(backup)
+    print(f"{'Copied' if copy else 'Linked'} {source.name} -> {destination}")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dry-run", action="store_true", help="show target paths without copying files")
+    parser.add_argument("--dry-run", action="store_true", help="show target paths without changing anything")
+    parser.add_argument(
+        "--copy", action="store_true",
+        help="install frozen copies instead of symlinks to this checkout",
+    )
     args = parser.parse_args()
 
     workspace_root = Path(__file__).resolve().parents[1]
@@ -101,7 +113,7 @@ def main() -> int:
     for product, target_root in targets:
         for source in sources:
             print(f"{product}: ", end="")
-            install_one(source, target_root / source.name, args.dry_run)
+            install(source, target_root / source.name, args.copy, args.dry_run)
 
     # Same default as the scripts themselves use for $WORKSPACE.
     workspace = Path(os.environ.get("WORKSPACE") or home / "workspace").expanduser()
@@ -111,7 +123,7 @@ def main() -> int:
         (scripts / "open-prs.sh", workspace / "open-prs.sh"),
     ]:
         print("Script: ", end="")
-        install_file(source, destination, args.dry_run)
+        install(source, destination, args.copy, args.dry_run)
     return 0
 
 
