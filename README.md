@@ -13,8 +13,8 @@ This repository is the source of truth for personal skills and related tools.
 
 ## Skills
 
-- [`fix-code`](skills/fix-code/SKILL.md) — fix bugs, implement features, or build repositories in Simple, Medium, or Advanced mode (chosen by a cheap precheck) or an explicitly requested Fast mode for tiny changes, with isolated Git branches and pull requests.
-- [`quiz-gen`](skills/quiz-gen/SKILL.md) — create or improve quizzes in the PracticeCore JSON format for PracticeCLI and the browser, including MultiAnswer questions, with answer-choice cue review and a final wording cleanup.
+- [`fix-code`](skills/fix-code/SKILL.md) — fix bugs, implement features, or build repositories in Simple, Medium, or Advanced mode (chosen by a cheap precheck), with isolated Git branches and pull requests.
+- [`quiz-gen`](skills/quiz-gen/SKILL.md) — create or improve quizzes in the PracticeCore JSON format for PracticeCLI and the browser, including MultiAnswer and Match questions, per-answer explanations, and typed-answer leniency, with answer-choice cue review and a final wording cleanup.
 - [`travel-vlog`](skills/travel-vlog/SKILL.md) — plan, edit, render, and verify chronological travel vlogs made from real footage.
 
 ## Install the skills
