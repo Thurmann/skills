@@ -6,9 +6,10 @@ PracticeCore owns the shared JSON model, validation, and grading used by Practic
 - `model/metadata.go`
 - `model/translation.go`
 - `model/translationmapping.go`
+- `model/match.go`
 - `core.go`
 
-PracticeCLI's `resources/example.json` and `resources/multi_answer_example.json` provide client examples. If targeting a different engine version, inspect that version's model and parser before relying on newer modes.
+PracticeCLI's `resources/example.json` and `resources/multi_answer_example.json` provide client examples. `Match` requires PracticeCore v0.1.4 or later; a client pinned to an older engine (PracticeCLI used v0.1.2 when Match was added) rejects files that contain it, so check the target client's `go.mod` before using it. If targeting a different engine version, inspect that version's model and parser before relying on newer modes.
 
 ## File shape
 
@@ -50,11 +51,11 @@ PracticeCLI's `resources/example.json` and `resources/multi_answer_example.json`
 
 `metadata.mappings` is an array of mapping names; an entry may append a mapping-specific leniency value using `name;leniency`. Each `data` item has a `baseline`, optional `question` and `leniency`, and a `mappings` object keyed by the names declared in metadata. A metadata question template can use `%data.baseline%`; a per-item `question` can override it.
 
-Use consistent lowercase mapping names. Leniency values are JSON strings, such as `"0.1"`; see [Leniency](#leniency). The top-level file shape remains `title`, `metadata`, and `data`; MultiAnswer adds a mapping type and answer-key field, not a new file envelope. Mixed question types may share a file.
+Use consistent lowercase mapping names. Leniency values are JSON strings, such as `"0.1"`; see [Leniency](#leniency). The top-level file shape remains `title`, `metadata`, and `data`; MultiAnswer and Match add mapping types and answer-key fields, not a new file envelope. Mixed question types may share a file.
 
 ## Leniency
 
-Leniency only affects `SimpleAnswer` grading. It is ignored for `MultipleChoice` and `MultiAnswer`, which compare selected indexes.
+Leniency only affects `SimpleAnswer` grading. It is ignored for `MultipleChoice`, `MultiAnswer`, and `Match`, which compare selected indexes or pairs.
 
 - **Where it can be set**, most specific wins: per item (`data[].leniency`), then per mapping (`"name;0.2"` in `metadata.mappings`), then file-wide (`metadata.leniency`). With none of them set, an answer must match one accepted string exactly, including case and accents.
 - **Value**: a JSON string holding a number from `0` to `100`. The parser rejects negative values, values above 100, and non-numbers. Values up to `1` are fractions (`"0.1"` = 10%); values above `1` are read as percentages (`"10"` = 10%). Prefer the fraction form.
@@ -78,16 +79,18 @@ Write explanations as teaching feedback, not a restated key:
 - One to three sentences on why the correct answer is correct, and, for choice questions, why the most tempting distractor is wrong.
 - Self-contained: it is shown after the answer, so it may name the correct option, but refer to options by content, not by number or letter, because answer order can be randomized.
 - For `MultiAnswer`, account for each correct option and the key distractors.
+- For `Match`, name the pairs by content ("`ls` lists files"), not by number or letter, and address the most confusable pair; both lists may be shuffled.
 - Do not introduce new claims that need their own verification, and do not contradict the stem or key. Review explanations in the accuracy check and the final language cleanup.
 - Explanations are only available in the object form; the legacy string forms cannot carry one.
 
 ## Supported answer types
 
-The model declares four `QuestionType` values; three are playable:
+The model declares five `QuestionType` values; four are playable:
 
 - **`SimpleAnswer`** — accepted text answers; use `answer` as a list of accepted spellings or equivalent forms.
 - **`MultipleChoice`** — answer choices plus a 1-based `correctChoice` index.
 - **`MultiAnswer`** — answer choices plus a non-empty `correctChoices` array of unique 1-based indexes. The user selects a set of options.
+- **`Match`** — numbered `left` options, lettered `right` options, and a `matches` key pairing each left option with one right option. The user answers with pairs such as `1-B, 2-A`.
 - **`TrueOrFalse`** — declared but explicitly rejected by the current PracticeCore file parser. Represent true/false prompts as `MultipleChoice` with choices such as `True` and `False`.
 
 For predictable output, use the object form for mappings. `explanation` is optional on every type:
@@ -130,6 +133,27 @@ For `MultiAnswer`:
 
 Keep prompts explicit about selecting multiple options, and make the whole key defensible. Do not add scoring configuration fields to the quiz JSON; scoring, tries, and `AcceptPartial` are engine and client options.
 
+## Match
+
+```json
+{
+  "type": "Match",
+  "left": ["Lists directory contents", "Prints the working directory", "Changes the directory"],
+  "right": ["cd", "ls", "pwd", "mkdir"],
+  "matches": ["1-B", "2-C", "3-A"],
+  "explanation": "ls lists files, pwd prints where you are, and cd moves you; mkdir creates a directory, which none of the descriptions ask for."
+}
+```
+
+For `Match`:
+
+- `left` holds the numbered options (1, 2, 3...) and `right` the lettered ones (A, B, C...). Both must be non-empty with no blank or whitespace-only entries; `right` may hold at most 26 options. Do not add `answer`, `correctChoice`, or `correctChoices`.
+- `matches` lists the key as strings `"<number>-<LETTER>"`, both 1-based positions in the file's list order: `"1-B"` pairs the first left option with the second right option. The parser also accepts `"1B"`, `"1:B"`, `"1=B"`, `"1 - b"`, and lowercase letters; emit `"1-B"`.
+- Every left option needs exactly one pair: no left number may repeat or be missing. A right option may be used by several pairs or by none; unused right options are distractors.
+- Recompute every pair when either list is reordered. At runtime, PracticeCore's `RandomAnswers` option shuffles both lists independently and remaps the key, so the file order only has to be self-consistent.
+- Grading treats each pair like one MultiAnswer choice: all pairs right is correct (1 point); otherwise credit is `correct pairs / left options`, wrong pairs are not subtracted, and partial credit and `AcceptPartial` work as for `MultiAnswer`. The select-everything guard does not apply, because each number can only be matched once.
+- Without a `metadata.question` template, the engine prompts “Provide <mapping> relating to <baseline> (match each numbered option to a lettered option):”. With a template, the stem itself must say what to match.
+
 ## Legacy string forms
 
 The parser also accepts compact strings:
@@ -139,6 +163,7 @@ The parser also accepts compact strings:
 - `"2|first;second;third"` — `MultipleChoice`, with correct index 2.
 - `"MultipleChoice|2|first;second;third"` — typed choice form.
 - `"MultiAnswer|1,3|first;second;third"` — typed multi-answer form with comma-separated correct indexes.
+- `"Match|1-B,2-A|left1;left2|rightA;rightB;rightC"` — typed match form: comma-separated pairs, then the `;`-separated left options, then the right options.
 
 `"TrueOrFalse|1|True;False"` is not a supported practice file mapping: the current file parser rejects it.
 
