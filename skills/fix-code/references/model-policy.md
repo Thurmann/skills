@@ -17,9 +17,7 @@ Use the active runtime's actual model/tool schema or supported-model listing. Ch
 | --- | --- | --- | --- | --- | --- |
 | Simple | inline or cheapest, low effort | none | none (the single agent writes its tests) | one agent, cheapest efficient model (the caller itself for a tiny change) | none |
 | Medium | inline or cheapest, low effort | optional, for bounded diagnosis only | none (each implementer writes its tests first) | cheap subagents per subtask | only when the diff exceeds the precheck prediction |
-| Advanced | inline or cheapest, low effort | required, plans before edits | required, cheap subagents write failing tests before implementation | cheap subagents per unit | required, fresh architect-class instance |
-
-Precheck runs inline for named modes, plainly trivial requests, or a cheap caller; otherwise it uses the cheapest efficient model at low effort. See [modes](modes.md).
+| Advanced | inline or cheapest, low effort | required, plans before edits | required, cheap subagents write failing tests in parallel with implementation | cheap subagents per unit | required, fresh architect-class instance |
 
 For Simple, "cheapest efficient" means the least expensive model that still completes small coding edits reliably with the required tools. Do not pick a model so weak that it needs repeated retries. In Claude Code, this is normally the `haiku` alias for the precheck and Simple, and for Medium/Advanced implementers and Advanced testers unless a unit needs more capability. The strongest efficient Claude model fills the architect and reviewer roles. Validate aliases against the runtime as usual.
 
@@ -63,7 +61,7 @@ Most exploration, implementation, checks, and first-pass repairs belong to the i
 
 After two evidence-driven repair attempts fail for the same unresolved cause, consult the architect with actual failing commands/output and attempts. Missing credentials, offline tools, or a broken environment are not automatically reasoning failures. Do not pay for a stronger model to repeat those failures.
 
-Prefer standard speed. There is no enforced 20/80 quota: prioritize verified outcomes. Record actual usage if supplied by the runtime; count cached input and reasoning as subsets when the provider schema does. Never estimate hidden reasoning as if measured.
+Prefer standard speed, and prioritize verified outcomes over any fixed cost split. Record actual usage if supplied by the runtime; count cached input and reasoning as subsets when the provider schema does. Never estimate hidden reasoning as if measured.
 
 Sources checked during creation:
 - https://learn.chatgpt.com/docs/agent-configuration/subagents

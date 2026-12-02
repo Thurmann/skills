@@ -4,7 +4,7 @@ This skill supplies the engineering workflow. A native client or bridge supplies
 
 ## Local use
 
-Codex: invoke `$fix-code` or select the installed skill in the client. Claude Code: install/link this folder under a supported `.claude/skills/fix-code` location, then invoke `/fix-code`. The shared body uses semantic roles, not Cursor-specific commands; use each runtime's supported delegation/model fields. On another machine or Cloud runner, install the skill there too. User-local installation is not automatically copied into a cloud checkout.
+Codex: invoke `$fix-code` or select the installed skill in the client. Claude Code: install/link this folder under a supported `.claude/skills/fix-code` location, then invoke `/fix-code`. The skill uses semantic roles; use each runtime's supported delegation/model fields. On another machine or Cloud runner, install the skill there too. User-local installation is not automatically copied into a cloud checkout.
 
 ## Mobile
 

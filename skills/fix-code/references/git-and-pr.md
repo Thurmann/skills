@@ -4,13 +4,7 @@
 
 Inspect `git status --short`, current branch, remotes, and default-branch metadata. Fetch the chosen base when network/auth permit; fetch updates remote-tracking refs, not local main. Prefer the latest remote default ref such as `origin/main`. Never `pull`/checkout/rebase the user's main to update it. Do not assume origin, GitHub, or main when metadata says otherwise.
 
-Use the bundled helper by its actual absolute path:
-
-```text
-python3 <skill>/scripts/git_guard.py start --repo <repo> --name <task-slug> --base <verified-base-ref>
-```
-
-Two forms, chosen by the workspace rule in SKILL.md. Both create a new `fix-code/<slug>-<unique-id>` branch, record protected local refs and base ancestry, store guard state under the Git common directory, and return JSON paths. Branch names are always new; no existing branch is reused. Pass `--protect <default-branch-name>` when a non-origin default is not otherwise discoverable or the selected base differs from that default. Never point the helper at existing user files.
+Use the bundled helper by its actual absolute path, `<skill>/scripts/git_guard.py`. `start` has two forms, chosen by the workspace rule in SKILL.md. Both create a new `fix-code/<slug>-<unique-id>` branch, record protected local refs and base ancestry, store guard state under the Git common directory, and return JSON paths. Branch names are always new; no existing branch is reused. Pass `--protect <default-branch-name>` when a non-origin default is not otherwise discoverable or the selected base differs from that default. Never point the helper at existing user files.
 
 Separate worktree (Advanced, or a bridge-prepared task):
 
@@ -60,13 +54,13 @@ Use the emitted paths in all later calls:
 python3 <skill>/scripts/git_guard.py check --state <state-json>
 ```
 
-Advanced mode keeps its persistent task record (the architect's plan, decisions, and specification clarifications) as `plan.md` in its progress directory, `.fix-code-progress/` at the worktree root, next to the per-agent progress files (see [modes](modes.md)). The directory ignores itself through its own `.gitignore` containing `*`, so it survives across sessions with the worktree and never shows up in `git status`. Never stage it, and never add it to the repository's own `.gitignore`. Apart from that directory, do not create task records, notes, or scratch files inside the worktree; other short-lived notes belong next to the guard state (the state path with `.json` replaced by `-notes.md`), in the Git common directory.
+Advanced mode keeps its persistent task record (the architect's plan, decisions, and specification clarifications) as `plan.md` in its progress directory, `.fix-code-progress/` at the worktree root, next to the per-agent progress files (see [modes](modes.md)). The directory ignores itself through its own `.gitignore` containing `*`, so it survives across sessions with the worktree and never shows up in `git status`. Never stage it, and never add it to the repository's own `.gitignore`. Apart from that directory, do not create task records, notes, or scratch files inside the worktree.
 
 `check` is used the same way for in-place and worktree tasks. It requires the exact task branch in the recorded workspace, protects existing default/base branch refs, and verifies the last checkpoint remains an ancestor of HEAD. It also rejects detached HEAD, merge/rebase/cherry-pick/revert operations in progress, changed push routing (remote URLs, `url.*.insteadOf`/`pushInsteadOf`, `remote.pushDefault`, `branch.*.pushRemote`; states written by older helpers check remote URLs only), and linked task worktrees that disappeared. Run before and after commits and before publishing. Do not edit state to bypass a failure. The helper does not prohibit arbitrary Git commands; compliance with the skill's restrictions remains mandatory.
 
 ## Parallel unit branches
 
-Only one agent writes in a worktree at a time. To run writers in parallel (Advanced testers and implementers, or independent Medium units after relocating), give each its own unit:
+Only one agent writes in a worktree at a time. To run writers in parallel (Advanced testers and implementers, or independent Medium units), give each its own unit:
 
 ```text
 python3 <skill>/scripts/git_guard.py spawn-unit --state <task-state> --name <unit-name> [--worktree <new-path>]
@@ -110,7 +104,7 @@ After creating the authorized remote repository, create the `AI` and `fix-code` 
 ## Commits and remote publication
 
 - Before each commit, guard-check; inspect `git diff`, staged files, and `git diff --check`. Stage named task paths, not the entire user's checkout. Follow repository conventions and avoid secrets/generated bulk unrelated to the request.
-- Use ordinary new commits. Never `commit --amend`, rebase (except the guard-run unit-branch rebase above), reset, force push (including `--force-with-lease`), or rewrite/squash existing commits. No branch deletion/replacement as a shortcut.
+- Use ordinary new commits. Never `commit --amend`, rebase (except the guard-run unit-branch rebase above), reset, force push (including `--force-with-lease`), or rewrite/squash existing commits. No branch deletion or replacement as a shortcut; the only deletion is `integrate-unit --cleanup` of an integrated unit branch.
 - After the commit, guard-check again. Reinspect the actual diff against the recorded base and the verification evidence.
 - Confirm the forge/account/remote are the intended delivery target. Push an explicit refspec to the chosen remote for the task branch only, with `-u` so the local task branch tracks the PR branch: `git push -u <remote> HEAD:refs/heads/<task-branch>` (for an in-place task, `finish` runs this push with tag and submodule pushing disabled). The upstream is for status only (ahead/behind, no-upstream checks); never pull through it, and keep naming the explicit refspec on every push. Never bare `git push`, `--all`, `--mirror`, or a wildcard. The one-time initial publication of `refs/heads/main` to a new empty remote is the single additional permitted ref and must match the helper's recorded empty baseline; it does not authorize later pushes to main.
 - Check existing PRs for this exact branch before creating one. Authorized retries update/reuse that PR; they do not create duplicates. A merged or closed change requires a new branch for new work.
