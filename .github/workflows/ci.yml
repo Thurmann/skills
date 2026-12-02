@@ -45,3 +45,4 @@ jobs:
         with:
           python-version: '3.12'
       - run: python skills/fix-code/scripts/test_git_guard.py
+      - run: python skills/fix-code/scripts/test_git_guard_units.py

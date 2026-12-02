@@ -3,7 +3,9 @@
 
 This is an explicit checkpoint helper, not a hook or enforcement sandbox.
 Only `finish` pushes, and only the task branch to an explicit
-`refs/heads/<task-branch>` refspec. No command rebases, resets, or amends.
+`refs/heads/<task-branch>` refspec. Rebasing happens only in `rebase-unit` and
+`integrate-unit`, and only for local unit branches onto the task branch. The task
+branch only moves forward (ordinary commits or fast-forward). No command resets or amends.
 Commands never change the original checkout, except `start --in-place`,
 `relocate`, `restore`, and `finish`, which may switch its branch, and only when
 its tracked files are clean.
@@ -169,11 +171,7 @@ def ensure_switch_safe(repo, from_commit, to_commit, advice):
                              'ignored files in the checkout; ' + advice)
 
 
-def check(state_path):
-    state_path = Path(state_path).expanduser().resolve()
-    state = load_state(state_path)
-    if state.get('version') != 1:
-        raise GuardError('Unsupported guard state version.')
+def verify_workspace(state):
     worktree = Path(state['worktree'])
     if not worktree.is_dir() or root_of(worktree) != worktree.resolve():
         raise GuardError('Task worktree is missing or no longer the recorded repository root.')
@@ -188,7 +186,15 @@ def check(state_path):
     if remote_digest(worktree, state.get('remote_digest_version', 1)) != state['remote_digest']:
         raise GuardError('Remote routing configuration changed; validate the delivery target before proceeding.')
     ensure_no_unfinished_operation(worktree)
-    head = git(worktree, 'rev-parse', '--verify', 'HEAD')
+    return worktree, branch, git(worktree, 'rev-parse', '--verify', 'HEAD')
+
+
+def check(state_path):
+    state_path = Path(state_path).expanduser().resolve()
+    state = load_state(state_path)
+    if state.get('version') != 1:
+        raise GuardError('Unsupported guard state version.')
+    worktree, branch, head = verify_workspace(state)
     for label, ancestor in [('base', state['base_commit']),
                             ('last checkpoint', state['checkpoint_head'])]:
         result = subprocess.run(['git', '-C', str(worktree), 'merge-base',
@@ -234,15 +240,20 @@ def switch_back(repo, branch, head):
         git(repo, 'switch', '--detach', head, optional=True)
 
 
+def slugify(name):
+    slug = re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')[:48]
+    if not slug:
+        raise GuardError('Task name must contain a letter or digit.')
+    return slug
+
+
 def start(repo, name, requested_base=None, destination=None, protect=(), in_place=False):
     if in_place and destination:
         raise GuardError('--in-place and --worktree are mutually exclusive.')
     repo = root_of(Path(repo).expanduser().resolve())
     base, commit = resolve_base(repo, requested_base)
     protected = protected_refs(repo, base, protect)
-    slug = re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')[:48]
-    if not slug:
-        raise GuardError('Task name must contain a letter or digit.')
+    slug = slugify(name)
     identity = uuid.uuid4().hex
     branch = 'fix-code/' + slug + '-' + identity[:10]
     git(repo, 'check-ref-format', '--branch', branch)
@@ -422,7 +433,18 @@ def main():
     finish_command = commands.add_parser('finish')
     finish_command.add_argument('--state', required=True)
     finish_command.add_argument('--remote', default='origin')
+    spawn_command = commands.add_parser('spawn-unit')
+    spawn_command.add_argument('--state', required=True)
+    spawn_command.add_argument('--name', required=True)
+    spawn_command.add_argument('--worktree')
+    for name in ['rebase-unit', 'integrate-unit']:
+        command = commands.add_parser(name)
+        command.add_argument('--state', required=True)
+        command.add_argument('--unit', required=True)
+        if name == 'integrate-unit':
+            command.add_argument('--cleanup', action='store_true')
     args = parser.parse_args()
+    import git_guard_units  # Lazy: that module imports this one.
     try:
         if args.command == 'check':
             output = check(args.state)
@@ -434,6 +456,12 @@ def main():
             output = finish(args.state, args.remote)
         elif args.command == 'bootstrap':
             output = bootstrap(args.repo, args.name, args.worktree)
+        elif args.command == 'spawn-unit':
+            output = git_guard_units.spawn_unit(args.state, args.name, args.worktree)
+        elif args.command == 'rebase-unit':
+            output = git_guard_units.rebase_unit(args.state, args.unit)
+        elif args.command == 'integrate-unit':
+            output = git_guard_units.integrate_unit(args.state, args.unit, args.cleanup)
         else:
             output = start(args.repo, args.name, args.base, args.worktree, args.protect,
                            args.in_place)
@@ -445,4 +473,6 @@ def main():
 
 
 if __name__ == '__main__':
+    # Let `import git_guard` in git_guard_units reuse this module, so GuardError is one class.
+    sys.modules.setdefault('git_guard', sys.modules[__name__])
     sys.exit(main())

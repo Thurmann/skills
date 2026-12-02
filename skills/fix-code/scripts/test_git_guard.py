@@ -11,7 +11,7 @@ import unittest
 GUARD = Path(__file__).with_name('git_guard.py')
 
 
-class GitGuardTests(unittest.TestCase):
+class GuardFixture(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='fix-code-test-')
         self.addCleanup(self.temporary.cleanup)
@@ -62,6 +62,8 @@ class GitGuardTests(unittest.TestCase):
         self.git(worktree, 'commit', '-m', 'Implement fixture change')
         return worktree
 
+
+class GitGuardTests(GuardFixture):
     def test_isolates_dirty_checkout_and_protects_main(self):
         main = self.git(self.repo, 'rev-parse', 'main')
         (self.repo/'app.txt').write_text('user edits\n')
