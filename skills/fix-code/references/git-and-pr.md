@@ -64,9 +64,28 @@ Advanced mode keeps its persistent task record (the architect's plan, decisions,
 
 `check` is used the same way for in-place and worktree tasks. It requires the exact task branch in the recorded workspace, protects existing default/base branch refs, and verifies the last checkpoint remains an ancestor of HEAD. It also rejects detached HEAD, merge/rebase/cherry-pick/revert operations in progress, changed push routing (remote URLs, `url.*.insteadOf`/`pushInsteadOf`, `remote.pushDefault`, `branch.*.pushRemote`; states written by older helpers check remote URLs only), and linked task worktrees that disappeared. Run before and after commits and before publishing. Do not edit state to bypass a failure. The helper does not prohibit arbitrary Git commands; compliance with the skill's restrictions remains mandatory.
 
+## Parallel unit branches
+
+Only one agent writes in a worktree at a time. To run writers in parallel (Advanced testers and implementers, or independent Medium units after relocating), give each its own unit:
+
+```text
+python3 <skill>/scripts/git_guard.py spawn-unit --state <task-state> --name <unit-name> [--worktree <new-path>]
+```
+
+This creates the local branch `<task-branch>--<unit-slug>` from the task branch's current HEAD in its own worktree (by default under `~/workspace/worktrees/<repository-directory-name>/`) and writes a unit state next to the task state; the task state lists it under `units`. The unit's writer runs `check --state <unit-state>` before and after its commits, like any task. Unit branches are local only: never push them or open PRs for them.
+
+```text
+python3 <skill>/scripts/git_guard.py rebase-unit --state <task-state> --unit <unit-slug>
+python3 <skill>/scripts/git_guard.py integrate-unit --state <task-state> --unit <unit-slug> [--cleanup]
+```
+
+`rebase-unit` rebases the unit's commits onto the current task HEAD without changing the task branch; use it to test a unit against already-integrated work. Tracked files in the unit worktree must be clean. `integrate-unit` does the same rebase, then fast-forwards the task branch to the unit (`merge --ff-only`, never a merge commit), so each unit commit appears individually in a linear history. `--cleanup` then removes the unit worktree and deletes the unit branch with a safe `branch -d`. On a rebase conflict, the command aborts the rebase and changes nothing: resolve it in the unit worktree with `git rebase <task-branch>`, then rerun the command. Until then the unit's `check` reports a possible rewrite; the command records the rebased head. Integrate units one at a time, rerun the affected checks after each integration, and run the full suite on the task branch before pushing.
+
+This is the only rebase the skill allows: local, never-pushed unit branches onto the task branch. The task branch only moves forward (ordinary commits and fast-forwards); it is never rebased or force-pushed.
+
 Task work needs uncommitted changes from the original checkout only when the human explicitly identifies them as input. Do not silently copy the dirty tree; agree on a scoped transfer or leave it in place and report the dependency.
 
-If updates from the base are required later, merge the base into the task branch with a new merge commit only when necessary, inspect conflicts, and reverify. Never rebase. Do not merge the task branch into main. A new independent task gets a new branch even when another task is unfinished.
+If updates from the base are required later, merge the base into the task branch with a new merge commit only when necessary, inspect conflicts, and reverify. Never rebase the task branch. Do not merge the task branch into main. A new independent task gets a new branch even when another task is unfinished.
 
 ## New repositories start with main as the default
 
@@ -91,7 +110,7 @@ After creating the authorized remote repository, create the `AI` and `fix-code` 
 ## Commits and remote publication
 
 - Before each commit, guard-check; inspect `git diff`, staged files, and `git diff --check`. Stage named task paths, not the entire user's checkout. Follow repository conventions and avoid secrets/generated bulk unrelated to the request.
-- Use ordinary new commits. Never `commit --amend`, rebase, reset, force push (including `--force-with-lease`), or rewrite/squash existing commits. No branch deletion/replacement as a shortcut.
+- Use ordinary new commits. Never `commit --amend`, rebase (except the guard-run unit-branch rebase above), reset, force push (including `--force-with-lease`), or rewrite/squash existing commits. No branch deletion/replacement as a shortcut.
 - After the commit, guard-check again. Reinspect the actual diff against the recorded base and the verification evidence.
 - Confirm the forge/account/remote are the intended delivery target. Push an explicit refspec to the chosen remote for the task branch only, with `-u` so the local task branch tracks the PR branch: `git push -u <remote> HEAD:refs/heads/<task-branch>` (for an in-place task, `finish` runs this push with tag and submodule pushing disabled). The upstream is for status only (ahead/behind, no-upstream checks); never pull through it, and keep naming the explicit refspec on every push. Never bare `git push`, `--all`, `--mirror`, or a wildcard. The one-time initial publication of `refs/heads/main` to a new empty remote is the single additional permitted ref and must match the helper's recorded empty baseline; it does not authorize later pushes to main.
 - Check existing PRs for this exact branch before creating one. Authorized retries update/reuse that PR; they do not create duplicates. A merged or closed change requires a new branch for new work.
