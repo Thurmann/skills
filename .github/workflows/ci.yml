@@ -46,3 +46,13 @@ jobs:
           python-version: '3.12'
       - run: python skills/fix-code/scripts/test_git_guard.py
       - run: python skills/fix-code/scripts/test_git_guard_units.py
+
+  install-skills:
+    name: install-skills
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/test_install_skills.py

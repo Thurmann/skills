@@ -7,7 +7,7 @@ This repository is the source of truth for personal skills and related tools.
 - `bridge/slack-fix-code-personal-bridge/` — the personal variant: runs locally with your authenticated `gh` account.
 - `bridge/slack-fix-code-personal-cloud-bridge/` — the personal variant on an unattended cloud VM, with a personal GitHub token file.
 - `bridge/slack-fix-code-company-bridge/` — the company variant: GitHub App installation tokens via a token file, and Claude via Vertex AI or Microsoft Foundry.
-- `scripts/install-skills.py` installs the skills to Codex and, when present, Claude Code, and copies the helper scripts below into `$WORKSPACE`.
+- `scripts/install-skills.py` symlinks the skills into Codex and, when present, Claude Code, and the helper scripts below into `$WORKSPACE`.
 - `scripts/clean-worktrees.sh` removes fix-code worktrees under `$WORKSPACE/worktrees` (default `~/workspace/worktrees`), showing each worktree's branch, status, and added/last-changed dates. Run it with `--help` for options.
 - `scripts/open-prs.sh [dir ...]` lists the open GitHub pull requests of every repository found recursively under the given folders (default: the current directory), grouped by repository, with each `PR#N` as a clickable terminal link. Requires an authenticated `gh` CLI.
 
@@ -18,15 +18,15 @@ This repository is the source of truth for personal skills and related tools.
 
 ## Install the skills
 
-Run the installer after changing the source skills:
+Run the installer from the main checkout (not a worktree, since the links point at the checkout the installer runs from):
 
 ```bash
 ./scripts/install-skills.py
 ```
 
-It updates matching skill folders in `~/.agents/skills`, where Codex reads user skills. It also updates `~/.claude/skills` when Claude Code is present. It keeps unrelated installed skills and supports `--dry-run`.
+It symlinks each skill folder into `~/.agents/skills`, where Codex reads user skills, and into `~/.claude/skills` when Claude Code is present. Existing copies or stale links of the same name are replaced; unrelated installed skills are kept. It also links `clean-worktrees.sh` into `$WORKSPACE/worktrees/` and `open-prs.sh` into `$WORKSPACE/` (default `~/workspace`), so `~/workspace/open-prs.sh` checks every repository in the workspace.
 
-It also copies `clean-worktrees.sh` to `$WORKSPACE/worktrees/` and `open-prs.sh` to `$WORKSPACE/` (default `~/workspace`), so `~/workspace/open-prs.sh` checks every repository in the workspace.
+Because the installed skills are links, edits in this checkout are live immediately, including uncommitted edits and whatever branch is checked out. Re-run the installer only when a skill is added or removed. Use `--copy` to install frozen copies instead, and `--dry-run` to preview. The dotfiles bootstrap (`sh bootstrap.sh skills`) runs this installer on a new machine.
 
 Start a new agent session after installation so it discovers the updated skills. Keep project footage, proxies, render outputs, and personal production records out of this repository.
 
