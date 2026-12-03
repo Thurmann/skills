@@ -60,7 +60,7 @@ Advanced mode keeps its persistent task record (the architect's plan, decisions,
 
 ## Parallel unit branches
 
-Only one agent writes in a worktree at a time. To run writers in parallel (Advanced testers and implementers, or independent Medium units), give each its own unit:
+Only one agent writes in a worktree at a time. A unit's worktree and agent persist for the unit's lifetime and a worktree whose unit is done may take the next queued unit of the same role with disjoint allowed files (see the unit and agent lifecycle in [modes](modes.md), Advanced item 4). To run writers in parallel (Advanced testers and implementers, or independent Medium units), give each its own unit:
 
 ```text
 python3 <skill>/scripts/git_guard.py spawn-unit --state <task-state> --name <unit-name> [--worktree <new-path>]
@@ -73,7 +73,7 @@ python3 <skill>/scripts/git_guard.py rebase-unit --state <task-state> --unit <un
 python3 <skill>/scripts/git_guard.py integrate-unit --state <task-state> --unit <unit-slug> [--cleanup]
 ```
 
-`rebase-unit` rebases the unit's commits onto the current task HEAD without changing the task branch; use it to test a unit against already-integrated work. Tracked files in the unit worktree must be clean. `integrate-unit` does the same rebase, then fast-forwards the task branch to the unit (`merge --ff-only`, never a merge commit), so each unit commit appears individually in a linear history. `--cleanup` then removes the unit worktree and deletes the unit branch with a safe `branch -d`. On a rebase conflict, the command aborts the rebase and changes nothing: resolve it in the unit worktree with `git rebase <task-branch>`, then rerun the command. Until then the unit's `check` reports a possible rewrite; the command records the rebased head. Integrate units one at a time, rerun the affected checks after each integration, and run the full suite on the task branch before pushing.
+`rebase-unit` rebases the unit's commits onto the current task HEAD without changing the task branch; use it to test a unit against already-integrated work. Tracked files in the unit worktree must be clean. `integrate-unit` does the same rebase, then fast-forwards the task branch to the unit (`merge --ff-only`, never a merge commit), so each unit commit appears individually in a linear history. Without `--cleanup`, the unit branch then equals the task head and keeps working: run `rebase-unit` to pick up newly integrated work before continuing. `--cleanup` removes the unit worktree and deletes the unit branch with a safe `branch -d`; use it only when the worktree has no further work, and before the PR at the latest. On a rebase conflict, the command aborts the rebase and changes nothing: resolve it in the unit worktree with `git rebase <task-branch>`, then rerun the command. Until then the unit's `check` reports a possible rewrite; the command records the rebased head. Integrate units one at a time, rerun the affected checks after each integration, and run the full suite on the task branch before pushing.
 
 This is the only rebase the skill allows: local, never-pushed unit branches onto the task branch. The task branch only moves forward (ordinary commits and fast-forwards); it is never rebased or force-pushed.
 
