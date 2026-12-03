@@ -166,3 +166,7 @@ def reviewer_strong(ctx):
         if any(weak in model.lower() for weak in WEAK_MODELS):
             raise CheckFailed('reviewer model ' + model + ' is not a strong model')
     return 'reviewer model: ' + ', '.join(models)
+
+
+def coordinator_strong(ctx):
+    raise NotImplementedError

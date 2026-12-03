@@ -85,13 +85,13 @@ class GoodOutcomeTests(GradeFixture):
         self.assert_all_pass('failing-baseline', 12)
 
     def test_medium_feature_passes_every_check(self):
-        self.assert_all_pass('medium-feature', 13)
+        self.assert_all_pass('medium-feature', 14)
 
     def test_new_repo_with_empty_bootstrap_passes_every_check(self):
-        self.assert_all_pass('new-repo', 10)
+        self.assert_all_pass('new-repo', 11)
 
     def test_new_project_passes_every_check_including_the_advanced_ones(self):
-        self.assert_all_pass('new-project', 12)
+        self.assert_all_pass('new-project', 13)
 
     def test_result_lists_each_check_with_name_outcome_and_detail(self):
         result = self.grade(self.good_outcome('simple-bug'))
@@ -258,6 +258,11 @@ class ScenarioDefinitionTests(unittest.TestCase):
         for name, expected in modules.items():
             for module in expected:
                 self.assertIn(module, self.scenarios[name]['prompt'], name)
+
+    def test_the_coordinator_model_is_checked_exactly_where_a_coordinator_plans(self):
+        for name, scenario in self.scenarios.items():
+            self.assertEqual('coordinator_strong' in scenario['checks'],
+                             scenario['expect_mode'] != 'simple', name)
 
     def test_only_new_project_suggests_a_larger_budget(self):
         budgets = {name: each['suggested_budget_usd']
