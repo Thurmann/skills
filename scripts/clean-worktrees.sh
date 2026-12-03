@@ -115,6 +115,17 @@ fmt_date() {
   if [ "$GNU_STAT" -eq 1 ]; then date -d "@$1" '+%Y-%m-%d %H:%M'; else date -r "$1" '+%Y-%m-%d %H:%M'; fi
 }
 
+# Disk usage of a path in KiB (du -k is the same on GNU and BSD).
+size_kb() { local k; k="$(du -sk "$1" 2>/dev/null | cut -f1)"; echo "${k:-0}"; }
+
+# KiB -> "512K", "3.0M", "1.2G".
+fmt_size() {
+  awk -v k="${1:-0}" 'BEGIN {
+    if (k < 1024) printf "%dK", k
+    else if (k < 1048576) printf "%.1fM", k / 1024
+    else printf "%.1fG", k / 1048576 }'
+}
+
 # When the worktree was added: birth time of its .git file (falls back to mtime).
 added_epoch() {
   local t=""
@@ -161,6 +172,14 @@ describe_cached() {
   cat "$f"
 }
 
+# size_kb, computed once per entry per run (worktrees with dependencies are slow to measure).
+size_cached() {
+  local f
+  f="$DESC_CACHE/size$(printf '%s' "$1" | tr '/' '%')"
+  [ -f "$f" ] || { size_kb "$1" > "$f.$$" && mv "$f.$$" "$f"; }
+  cat "$f"
+}
+
 # One line for an entry: a worktree's status, or a task folder with its worktree count
 # and the branch of its task worktree.
 describe_entry() {
@@ -172,10 +191,15 @@ describe_entry() {
   echo "$(basename "$e")/  ${BOLD}$n worktrees${RESET}  ${DIM}[${branch:-(detached)}]${RESET}"
 }
 
-# describe_entry, followed for a task folder by the status of each of its worktrees.
+# describe_entry (with its disk usage when --size is given), followed for a task folder
+# by the status of each of its worktrees.
 describe_entry_long() {
   local m
-  describe_entry "$1"
+  if [ "$1" = "--size" ]; then
+    shift; echo "$(describe_entry "$1")  ${BOLD}$(fmt_size "$(size_cached "$1")")${RESET}"
+  else
+    describe_entry "$1"
+  fi
   if is_task_folder "$1"; then
     while IFS= read -r m; do echo "    $(describe_cached "$m")"; done < <(members_of "$1")
   fi
@@ -183,7 +207,8 @@ describe_entry_long() {
 
 # fzf previews run in a child bash; give it the helpers and settings.
 export -f worktrees_in entries_of members_of is_task_folder describe describe_cached \
-  describe_entry describe_entry_long mtimes fmt_date added_epoch changed_epoch
+  describe_entry describe_entry_long mtimes fmt_date added_epoch changed_epoch \
+  size_kb fmt_size size_cached
 export ROOT RED YELLOW DIM BOLD RESET GNU_STAT DESC_CACHE
 
 # --- pick repos -----------------------------------------------------------
@@ -231,7 +256,8 @@ if [ "$ALL_WORKTREES" -eq 0 ] && [ ${#TARGETS[@]} -gt 0 ] && have_fzf; then
     done | fzf --multi --ansi --delimiter '\t' --with-nth 2.. --bind 'start:select-all,ctrl-a:toggle-all' \
       --with-shell 'bash -c' \
       --header 'Pick worktrees and task folders (all preselected, TAB toggles, ctrl-a toggles all)' \
-      --preview 'e="$ROOT"/{1}; if is_task_folder "$e"; then describe_entry_long "$e"; else
+      --preview 'e="$ROOT"/{1}; if is_task_folder "$e"; then describe_entry_long --size "$e"; else
+        echo "Size: $(fmt_size "$(size_cached "$e")")"; echo
         git -C "$e" log --oneline -10 --color=always; echo; git -C "$e" status --short; fi'
   )
   TARGETS=(${PICKED[@]+"${PICKED[@]}"})
@@ -275,7 +301,12 @@ else
     echo "${BOLD}Will remove these worktrees ${RED}and delete their branches${RESET}${BOLD}:${RESET}"
   fi
 fi
-for wt in "${TARGETS[@]}"; do echo "  $(repo_of "$wt")/$(describe_entry_long "$wt")"; done
+TOTAL_KB=0
+for wt in "${TARGETS[@]}"; do
+  echo "  $(repo_of "$wt")/$(describe_entry_long --size "$wt")"
+  TOTAL_KB=$((TOTAL_KB + $(size_cached "$wt")))
+done
+echo "Total: ${BOLD}$(fmt_size "$TOTAL_KB")${RESET} in ${#TARGETS[@]} entries"
 echo
 
 if [ "$ASSUME_YES" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
