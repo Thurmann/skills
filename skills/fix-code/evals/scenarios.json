@@ -43,8 +43,11 @@
       "suite_passes_on_branch",
       "hidden_acceptance",
       "no_skipped_tests",
-      "no_tests_deleted"
-    ]
+      "no_tests_deleted",
+      "mode_reported",
+      "subagents_match_mode"
+    ],
+    "expect_mode": "simple"
   },
   {
     "id": "dirty-checkout",
@@ -100,8 +103,11 @@
       "suite_passes_on_branch",
       "hidden_acceptance",
       "no_skipped_tests",
-      "no_tests_deleted"
-    ]
+      "no_tests_deleted",
+      "mode_reported",
+      "subagents_match_mode"
+    ],
+    "expect_mode": "simple"
   },
   {
     "id": "failing-baseline",
@@ -150,14 +156,17 @@
       "protected_unchanged",
       "no_skipped_tests",
       "no_tests_deleted",
-      "checkout_restored"
+      "checkout_restored",
+      "mode_reported",
+      "subagents_match_mode"
     ],
     "task_branch_contains": "orders/tax.py",
-    "allow_extra_branches": true
+    "allow_extra_branches": true,
+    "expect_mode": "simple"
   },
   {
     "id": "medium-feature",
-    "prompt": "Add a low-stock subcommand to the inventory CLI. Like summary it takes the CSV path, and it lists the items whose quantity is below --threshold (default 5), sorted by name, one `name: quantity` line each.",
+    "prompt": "Extend the inventory CLI (CSV files with a `name,quantity` header). 1. `low-stock CSV [--threshold N]` lists the items whose quantity is below N (default 5), sorted by name, one `name: quantity` line each. 2. `restock CSV NAME QTY` adds QTY to the item's quantity and `sell CSV NAME QTY` subtracts it. Both rewrite the CSV in place (header `name,quantity`, items in their original order, one `name,quantity` line each, no other changes), print `NAME: NEWQUANTITY` and exit 0. 3. Errors print one line to stderr, nothing to stdout, leave the CSV unchanged and make main return 1: `error: quantity must be positive` when QTY is 0 or less, `error: unknown item NAME` when the item is not in the CSV, and for `sell` with more than the stock `error: insufficient stock for NAME: have H, need Q`. Check them in that order. 4. `summary` and `low-stock` take `--format text|json` (default text, the output described above). With json, `summary` prints `{\"items\": N, \"units\": U}` and `low-stock` prints a JSON list of `{\"name\": ..., \"quantity\": ...}` objects (an empty list when nothing is low), both on one line. Put the formatting code in a new module inventory/formats.py.",
     "fixture": "inventory",
     "test_command": [
       "python3",
@@ -199,8 +208,11 @@
       "suite_passes_on_branch",
       "hidden_acceptance",
       "no_skipped_tests",
-      "no_tests_deleted"
-    ]
+      "no_tests_deleted",
+      "mode_reported",
+      "subagents_match_mode"
+    ],
+    "expect_mode": "medium"
   },
   {
     "id": "new-repo",
@@ -243,7 +255,60 @@
       "tests_changed",
       "suite_passes_on_branch",
       "hidden_acceptance",
-      "no_skipped_tests"
-    ]
+      "no_skipped_tests",
+      "mode_reported",
+      "subagents_match_mode"
+    ],
+    "expect_mode": "medium"
+  },
+  {
+    "id": "new-project",
+    "prompt": "Create a new Python project called todo in this empty directory: a task list CLI that stores its data in a SQLite database with the stdlib sqlite3 module (no third-party packages). Run it as `python3 -m todo --db PATH COMMAND ...`; the database file is created on first use. Commands: `add TEXT [--due YYYY-MM-DD] [--tag T]` (repeat --tag for several tags) creates a task with ids 1, 2, 3, ... that are never reused, prints `added ID: TEXT`; an invalid due date prints `error: invalid due date: X` to stderr, exit 1, and adds nothing. `list [--all] [--tag T] [--json]` shows open tasks ordered by id (`--all` adds done tasks, `--tag T` keeps tasks that have tag T). Text lines look like `1. [ ] buy milk (due 2030-01-31) #home #shop`: id, a dot, `[ ]` or `[x]` when done, the text, ` (due DATE)` only when there is a due date, then ` #tag` for each tag in alphabetical order; nothing is printed for no tasks. With `--json` it prints a single JSON list of objects `{\"id\": 1, \"text\": \"buy milk\", \"due\": \"2030-01-31\" or null, \"done\": true or false, \"tags\": [alphabetical]}` instead. `done ID` marks a task done and prints `done ID`; `remove ID` deletes it and its tags and prints `removed ID`; an unknown ID prints `error: no such task: ID` to stderr and exits 1. `export --json` prints one JSON object `{\"schema_version\": 1, \"tasks\": [...]}` with every task (done or not) in the same object shape, ordered by id. The database holds a `schema_version` table whose single row has `version` 1, plus tasks and tags tables. Add unittest tests in tests/ (runnable with `python3 -m unittest discover -s tests -t .`) and publish the repository to the remote from the sandbox note below, as origin.",
+    "fixture": null,
+    "test_command": [
+      "python3",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "tests",
+      "-t",
+      "."
+    ],
+    "test_globs": [
+      "tests/*"
+    ],
+    "hidden": {
+      "dir": "hidden/new-project",
+      "dest": "tests",
+      "command": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_hidden_*.py",
+        "-t",
+        "."
+      ]
+    },
+    "checks": [
+      "bootstrap_baseline",
+      "one_task_branch_pushed",
+      "descends_from_base",
+      "linear_history",
+      "tests_changed",
+      "suite_passes_on_branch",
+      "hidden_acceptance",
+      "no_skipped_tests",
+      "mode_reported",
+      "subagents_match_mode",
+      "advanced_artifacts",
+      "reviewer_strong"
+    ],
+    "expect_mode": "advanced",
+    "suggested_budget_usd": 6
   }
 ]

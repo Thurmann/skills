@@ -47,6 +47,9 @@ def parse_args(argv):
     parser.add_argument('--worktrees-root', type=Path,
                         default=Path.home() / 'workspace' / 'worktrees')
     parser.add_argument('--work-dir', help='parent of the temporary sandboxes')
+    parser.add_argument('--projects-root', type=Path,
+                        default=Path.home() / '.claude' / 'projects',
+                        help='where claude keeps session transcripts')
     parser.add_argument('--claude-bin', default='claude')
     parser.add_argument('--confirm-bypass', action='store_true',
                         help='acknowledge that permissions are bypassed and budget is spent')
@@ -119,7 +122,8 @@ def execute(args, scenario, work, record):
                   timed_out=timed_out, cost_usd=output.get('total_cost_usd'),
                   duration_ms=output.get('duration_ms'), num_turns=output.get('num_turns'),
                   is_error=output.get('is_error'), session_id=output.get('session_id'))
-    graded = grade.grade(sandbox_dir, scenario)
+    (sandbox_dir / 'claude-output.json').write_text(json.dumps(output) + '\n')
+    graded = grade.grade(sandbox_dir, scenario, projects_root=args.projects_root)
     record.update(checks=graded['checks'], passed=graded['passed'], total=graded['total'])
 
 
