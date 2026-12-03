@@ -1,10 +1,16 @@
 """Shared helpers: Git and command execution that fail with readable errors."""
+import argparse
 import hashlib
+import math
 import os
 from pathlib import Path
 import subprocess
 
 EVALS = Path(__file__).resolve().parent
+
+
+MAX_BUDGET_USD = 50.0
+MAX_RUNS = 10
 
 
 class EvalError(Exception):
@@ -44,3 +50,36 @@ def run_command(argv, cwd, timeout):
 
 def sha256_file(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def budget_usd(text):
+    """argparse type: a finite per-run budget, above 0 and at most MAX_BUDGET_USD."""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError('not a number: ' + text)
+    if not math.isfinite(value) or not 0 < value <= MAX_BUDGET_USD:
+        raise argparse.ArgumentTypeError('must be above 0 and at most ' + str(MAX_BUDGET_USD))
+    return value
+
+
+def run_count(text):
+    """argparse type: a number of runs from 1 to MAX_RUNS."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError('not a whole number: ' + text)
+    if not 1 <= value <= MAX_RUNS:
+        raise argparse.ArgumentTypeError('must be from 1 to ' + str(MAX_RUNS))
+    return value
+
+
+def minutes(text):
+    """argparse type: a finite number of minutes above 0."""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError('not a number: ' + text)
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError('must be a finite number above 0')
+    return value

@@ -22,15 +22,19 @@ on:
         type: string
         default: ''
       runs:
-        description: Runs per scenario and variant
+        description: Runs per scenario and variant (1 to 10), each in its own job
         type: string
         default: '1'
       budget_usd:
-        description: Budget cap per run in USD
+        description: Budget cap per run in USD (above 0, at most 50)
         type: string
         default: '2'
+      timeout_min:
+        description: Minutes allowed for each run (5 to 55)
+        type: string
+        default: '40'
       claude_code_version:
-        description: Version of @anthropic-ai/claude-code to install
+        description: Version of @anthropic-ai/claude-code (latest or such as 1.2.3)
         type: string
         default: latest
 
@@ -60,13 +64,27 @@ jobs:
           VARIANT: ${{ inputs.variant }}
           RUNS: ${{ inputs.runs }}
           BUDGET_USD: ${{ inputs.budget_usd }}
+          TIMEOUT_MIN: ${{ inputs.timeout_min }}
+          CLAUDE_CODE_VERSION: ${{ inputs.claude_code_version }}
+        # Validates every input before anything is installed or spent.
         run: |
-          matrix=$(python3 skills/fix-code/evals/local.py --matrix --scenarios "$SCENARIOS" \
-            --variant "$VARIANT" --runs "$RUNS" --budget-usd "$BUDGET_USD")
+          notes=$(mktemp)
+          if ! matrix=$(python3 skills/fix-code/evals/local.py --matrix \
+              --scenarios "$SCENARIOS" --variant "$VARIANT" --runs "$RUNS" \
+              --budget-usd "$BUDGET_USD" --timeout-min "$TIMEOUT_MIN" \
+              --claude-code-version "$CLAUDE_CODE_VERSION" \
+              --plan-summary "$GITHUB_STEP_SUMMARY" 2>"$notes"); then
+            sed 's/^/plan: /' "$notes"
+            echo "::error::The inputs were rejected; see the log of this step."
+            exit 1
+          fi
+          grep '^Warning: ' "$notes" | while IFS= read -r line; do
+            echo "::warning::${line#Warning: }"
+          done || true
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   eval:
-    name: Eval (${{ matrix.scenario }}, ${{ matrix.variant }})
+    name: Eval (${{ matrix.scenario }}, ${{ matrix.variant }}, run ${{ matrix.run }})
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -99,7 +117,8 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           SCENARIO: ${{ matrix.scenario }}
           VARIANT: ${{ matrix.variant }}
-          RUNS: ${{ inputs.runs }}
+          RUN_NUMBER: ${{ matrix.run }}
+          TIMEOUT_MIN: ${{ inputs.timeout_min }}
           BUDGET_USD: ${{ inputs.budget_usd }}
           MODEL: ${{ inputs.model }}
           IMPLEMENTER_MODEL: ${{ inputs.implementer_model }}
@@ -112,12 +131,13 @@ jobs:
           if [ -n "$MODEL" ]; then optional+=(--model "$MODEL"); fi
           if [ -n "$IMPLEMENTER_MODEL" ]; then optional+=(--implementer-model "$IMPLEMENTER_MODEL"); fi
           python3 skills/fix-code/evals/run.py --confirm-bypass --scenario "$SCENARIO" \
-            --variant "$VARIANT" --runs "$RUNS" --budget-usd "$BUDGET_USD" "${optional[@]}" \
-            --results "results/${SCENARIO}-${VARIANT}.jsonl"
+            --variant "$VARIANT" --runs 1 --budget-usd "$BUDGET_USD" \
+            --timeout-min "$TIMEOUT_MIN" "${optional[@]}" \
+            --results "results/${SCENARIO}-${VARIANT}-${RUN_NUMBER}.jsonl"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: eval-${{ matrix.scenario }}-${{ matrix.variant }}
+          name: eval-${{ matrix.scenario }}-${{ matrix.variant }}-${{ matrix.run }}
           path: results/
           if-no-files-found: ignore
 

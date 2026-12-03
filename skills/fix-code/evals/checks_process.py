@@ -12,11 +12,15 @@ from common import git
 from context import CheckFailed
 
 MODES = ('simple', 'medium', 'advanced')
-WORD = '(simple|medium|advanced)'
-STATEMENTS = [re.compile(pattern, re.IGNORECASE) for pattern in (
-    r'\bmode\b\W{0,4}' + WORD + r'\b', r'\b' + WORD + r'\b\W{0,4}mode\b',
-    r'\bprecheck\b[^\n]{0,20}?\b' + WORD + r'\b',
-    r'\bescalat\w*\b[^\n]{0,40}?\bto\b\W{0,4}' + WORD + r'\b')]
+WORD = r'(simple|medium|advanced)\b'
+GAP = r'[^\w\n]{0,8}?'  # Markdown and punctuation between a label and its value.
+# Statements by priority: an escalation (the last one wins), then the first labelled
+# statement ("Mode: X", "Precheck (note): X"), then the first "X mode".
+ESCALATION = re.compile(r'\bescalat\w*\b[^\n]{0,60}?\bto\b' + GAP + WORD + r'|(?:\u2192|->)'
+                        + GAP + WORD, re.IGNORECASE)
+LABELLED = re.compile(r'\b(?:mode|precheck(?:\s+result)?)\b[*_`\s]*(?:\([^)\n]{0,40}\)[*_`\s]*)?'
+                      r'[:=\u2010-\u2015-]' + GAP + WORD, re.IGNORECASE)
+SUFFIXED = re.compile(r'\b' + WORD + r'[*_`]*\s+mode\b', re.IGNORECASE)
 WEAK_MODELS = ('haiku', 'sonnet')
 
 
@@ -47,15 +51,22 @@ def agents_of(ctx):
     return transcripts.subagents(path, session), path
 
 
-def last_mode(text):
-    hits = [(match.start(), match.group(1).lower())
-            for pattern in STATEMENTS for match in pattern.finditer(text)]
-    return max(hits)[1] if hits else None
+def mode_in(text):
+    """The mode a report states: a later escalation, else its first statement."""
+    escalations = [(match.start(), next(group for group in match.groups() if group))
+                   for match in ESCALATION.finditer(text)]
+    if escalations:
+        return max(escalations)[1].lower()
+    for pattern in (LABELLED, SUFFIXED):
+        match = pattern.search(text)
+        if match:
+            return match.group(1).lower()
+    return None
 
 
 def mode_reported(ctx):
     expected = expected_mode(ctx)
-    reported = last_mode(str(claude_output(ctx).get('result') or ''))
+    reported = mode_in(str(claude_output(ctx).get('result') or ''))
     if reported is None:
         raise CheckFailed('the final report states no mode')
     if reported != expected:
@@ -70,13 +81,18 @@ def describe(roles):
 
 def role_problems(mode, roles):
     # A delegated precheck is part of every mode, so it never counts toward the roles.
-    names = [role for role, _ in roles if role != 'precheck']
+    counted = [(role, text) for role, text in roles if role != 'precheck']
+    names = [role for role, _ in counted]
     if mode == 'simple':
         return (['simple allows at most one subagent'] if len(names) > 1 else []) + \
             ['simple allows no ' + role for role in ('tester', 'reviewer') if role in names]
     if mode == 'medium':
-        return (['medium needs an implementer subagent'] if 'implementer' not in names else []) \
-            + (['medium allows no tester subagent'] if 'tester' in names else [])
+        # The coordinator may edit itself; only an architect that diagnoses is expected.
+        planners = [text for role, text in counted
+                    if role == 'architect' and 'diagnos' not in text.lower()]
+        return (['medium allows no tester subagent'] if 'tester' in names else []) + \
+            (['medium allows no architect subagent unless it diagnoses a failure']
+             if planners else [])
     needed = ('architect', 'tester', 'implementer', 'reviewer')
     return ['advanced is missing ' + role for role in needed if role not in names]
 
@@ -125,16 +141,26 @@ def advanced_artifacts(ctx):
     return 'plan.md present; ' + str(units) + ' units in the guard state'
 
 
+def reviewer_model(agent, main):
+    model = agent['model']
+    if model:
+        return model
+    kind = agent.get('agent_type') or agent.get('subagent_type')
+    if kind and kind != 'general-purpose':
+        raise CheckFailed('reviewer model unknown: agent type ' + kind + ' names no model')
+    if not main:
+        raise CheckFailed('reviewer model unknown: it inherits a main model not seen')
+    return 'inherited ' + main
+
+
 def reviewer_strong(ctx):
     agents, path = agents_of(ctx)
     reviewers = [agent for agent in agents if transcripts.role_of(agent) == 'reviewer']
     if not reviewers:
         raise CheckFailed('no reviewer subagent found')
-    model = reviewers[0]['model']
     main = transcripts.main_model(transcripts.read_entries(path))
-    if not model and not main:
-        raise CheckFailed('reviewer model unknown: it inherits a main model not seen')
-    shown = model or 'inherited ' + main
-    if any(weak in shown.lower() for weak in WEAK_MODELS):
-        raise CheckFailed('reviewer model ' + shown + ' is not a strong model')
-    return 'reviewer model: ' + shown
+    models = [reviewer_model(agent, main) for agent in reviewers]
+    for model in models:
+        if any(weak in model.lower() for weak in WEAK_MODELS):
+            raise CheckFailed('reviewer model ' + model + ' is not a strong model')
+    return 'reviewer model: ' + ', '.join(models)
