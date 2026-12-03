@@ -39,6 +39,26 @@ print(json.dumps({'total_cost_usd': 0.12, 'duration_ms': 3000, 'num_turns': 4,
                   'session_id': 'sess-123'}))
 '''
 
+USAGE_LIMIT_CLAUDE = '''#!/usr/bin/env python3
+import json, sys
+print(json.dumps({'subtype': 'success', 'is_error': True, 'total_cost_usd': 0.03,
+                  'result': "You've hit your 5-hour limit \\u00b7 resets 10:10pm (Europe/Oslo)"}))
+sys.exit(1)
+'''
+NOT_JSON_CLAUDE = '''#!/usr/bin/env python3
+print('Segmentation fault, core dumped')
+'''
+BUDGET_STOP_CLAUDE = '''#!/usr/bin/env python3
+import json, sys
+print(json.dumps({'subtype': 'error_max_budget_usd', 'is_error': True, 'total_cost_usd': 2.01}))
+sys.exit(1)
+'''
+EXIT_ONE_CLAUDE = '''#!/usr/bin/env python3
+import json, sys
+print(json.dumps({'subtype': 'success', 'is_error': False, 'result': 'done'}))
+sys.exit(1)
+'''
+
 HANGING_CLAUDE = '''#!/usr/bin/env python3
 import os, subprocess, sys, time
 child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],
@@ -190,6 +210,51 @@ class RunTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as caught, contextlib.redirect_stderr(io.StringIO()):
                 run.parse_args(['--confirm-bypass', *bad])
             self.assertEqual(caught.exception.code, 2, bad)
+
+    def test_a_usage_limit_error_is_an_errored_run_whose_checks_are_kept(self):
+        self.install(USAGE_LIMIT_CLAUDE)
+        code, out, _ = self.invoke('--confirm-bypass')
+        line = self.results_lines()[0]
+        self.assertEqual(code, 1)
+        self.assertEqual(line['error'], "claude error: You've hit your 5-hour limit \u00b7 "
+                                        "resets 10:10pm (Europe/Oslo)")
+        self.assertEqual((line['is_error'], line['exit_code'], line['cost_usd']),
+                         (True, 1, 0.03))
+        self.assertEqual(len(line['checks']), 13)
+        self.assertIn('error', out.splitlines()[1])
+        self.assertIn("claude error: You've hit your 5-hour limit", out)
+
+    def test_a_long_error_result_is_cut_short(self):
+        self.install(USAGE_LIMIT_CLAUDE.replace("You've hit", 'x' * 200 + " hit"))
+        self.invoke('--confirm-bypass')
+        error = self.results_lines()[0]['error']
+        self.assertTrue(error.startswith('claude error: xxx'))
+        self.assertTrue(error.endswith('\u2026'))
+        self.assertLess(len(error), 100)
+
+    def test_output_that_is_not_json_is_an_errored_run(self):
+        self.install(NOT_JSON_CLAUDE)
+        self.invoke('--confirm-bypass')
+        self.assertEqual(self.results_lines()[0]['error'], 'claude produced no JSON output')
+
+    def test_a_non_zero_exit_is_an_errored_run_even_with_good_json(self):
+        self.install(EXIT_ONE_CLAUDE)
+        self.invoke('--confirm-bypass')
+        self.assertEqual(self.results_lines()[0]['error'], 'claude exited 1')
+
+    def test_a_budget_stop_is_scored_not_an_error(self):
+        self.install(BUDGET_STOP_CLAUDE)
+        code, _, _ = self.invoke('--confirm-bypass')
+        line = self.results_lines()[0]
+        self.assertNotIn('error', line)
+        self.assertEqual((code, line['subtype'], line['cost_usd']),
+                         (0, 'error_max_budget_usd', 2.01))
+
+    def test_a_timeout_is_an_errored_run(self):
+        self.install(HANGING_CLAUDE)
+        self.invoke('--confirm-bypass', '--timeout-min', '0.03')
+        self.addCleanup(self.kill_quietly, int(self.log.read_text()))
+        self.assertEqual(self.results_lines()[0]['error'], 'claude timed out')
 
     def test_claude_output_is_saved_in_the_sandbox_for_grading(self):
         self.invoke('--confirm-bypass', '--keep')
