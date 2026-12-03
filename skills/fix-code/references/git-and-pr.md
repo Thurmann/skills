@@ -79,13 +79,13 @@ This is the only rebase the skill allows: local, never-pushed unit branches onto
 
 Use uncommitted changes from the original checkout only when the human explicitly identifies them as input. Do not silently copy the dirty tree; agree on a scoped transfer or leave it in place and report the dependency.
 
-If updates from the base are required later, merge the base into the task branch with a new merge commit only when necessary, inspect conflicts, and reverify. Do not merge the task branch into main. A new independent task gets a new branch even when another task is unfinished.
+If updates from the base are required later, merge the base into the task branch with a new merge commit only when necessary, inspect conflicts, and reverify. Never rebase the task branch. Do not merge the task branch into main. A new independent task gets a new branch even when another task is unfinished.
 
 ## New repositories start with main as the default
 
 Creating a new repository is in scope only when the task requests it. Honor its requested owner/path/name and visibility (private if unspecified and available). Confirm identity when the account/owner cannot be inferred. A request to create a skill does not authorize creating a remote project.
 
-If the host already provides an initialized default branch, treat it as an existing repository: protect that branch and branch from it normally.
+If the host already provides an initialized default branch, treat it as an existing repository: protect that branch and branch from it normally. Do not replace its history or bypass existing protections.
 
 For a genuinely empty local repository, use:
 
@@ -115,4 +115,4 @@ After creating the authorized remote repository, create the `AI` and `fix-code` 
 
 ## Failure handling
 
-A protected-ref change or lost checkpoint may have been caused by another human/chat. Stop mutations, report observed old/new refs, and preserve evidence; do not auto-reset or repair the other actor's history. If the base cannot be identified, request only that choice while continuing read-only investigation. Never silently publish to a different account/repository.
+A protected-ref change or lost checkpoint may have been caused by another human/chat. Stop mutations, report observed old/new refs, and preserve evidence; do not auto-reset or repair the other actor's history. If the base cannot be identified, request only that choice while continuing read-only investigation. Use provider-specific PR equivalents where appropriate; never silently publish to a different account/repository.
