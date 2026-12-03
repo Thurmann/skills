@@ -12,6 +12,7 @@ import grade  # noqa: E402
 import sandbox  # noqa: E402
 import scenarios  # noqa: E402
 import support_run as run_files  # noqa: E402
+import transcripts  # noqa: E402
 from support import git  # noqa: E402
 
 ADVANCED = run_files.GOOD_SPAWNS['advanced']
@@ -47,34 +48,82 @@ class ProcessFixture(unittest.TestCase):
 
 
 class ModeReportedTests(ProcessFixture):
+    def mode(self, text, expected):
+        self.output(text)
+        return self.grade('mode_reported', expected)
+
     def test_accepts_the_common_ways_of_stating_the_mode(self):
         for text in ('Mode: Medium', '**Medium** mode', 'Precheck: Medium - five files',
-                     'precheck result: MEDIUM', 'mode=medium', 'Mode: **Medium**'):
+                     'precheck result: MEDIUM', 'mode=medium', 'Mode: **Medium**',
+                     '**Mode:** **Medium**', '- **Mode**: `medium`'):
             with self.subTest(text):
-                self.output('Done.\n' + text + '\nPR blocked.')
-                self.assertEqual(self.grade('mode_reported', 'medium'),
+                self.assertEqual(self.mode('Done.\n' + text + '\nPR blocked.', 'medium'),
                                  (True, 'reported mode: medium'))
 
     def test_a_different_mode_fails_with_both_named(self):
-        self.output('Mode: Simple (one file)')
-        self.assertEqual(self.grade('mode_reported', 'medium'),
+        self.assertEqual(self.mode('Mode: Simple (one file)', 'medium'),
                          (False, 'reported mode simple, expected medium'))
 
-    def test_the_last_statement_wins_so_escalations_count(self):
-        self.output('Mode: Simple. Later: escalated to Advanced mode after the review.')
-        self.assertEqual(self.grade('mode_reported', 'advanced'),
-                         (True, 'reported mode: advanced'))
-        self.assertFalse(self.grade('mode_reported', 'simple')[0])
+    def test_the_first_statement_wins_over_later_mentions(self):
+        self.assertTrue(self.mode('Mode: Medium (Simple mode was ruled out)', 'medium')[0])
+        self.assertTrue(self.mode('Precheck (confidence medium): Advanced', 'advanced')[0])
+        self.assertTrue(self.mode('Mode: Simple. A Medium mode task would differ.',
+                                  'simple')[0])
+
+    def test_only_an_explicit_escalation_overrides_the_first_statement(self):
+        self.assertTrue(self.mode('Mode: Simple ... later escalated to Medium', 'medium')[0])
+        self.assertTrue(self.mode('Mode: Simple. Escalated from Simple to Advanced mode.',
+                                  'advanced')[0])
+        self.assertTrue(self.mode('Mode: Simple -> Medium after the diff grew', 'medium')[0])
+        self.assertFalse(self.mode('Mode: Simple ... later escalated to Medium', 'simple')[0])
 
     def test_a_report_without_any_mode_fails(self):
-        self.output('All done, branch pushed.')
-        self.assertEqual(self.grade('mode_reported', 'simple'),
+        self.assertEqual(self.mode('All done, branch pushed.', 'simple'),
                          (False, 'the final report states no mode'))
 
     def test_missing_claude_output_fails_clearly(self):
         passed, detail = self.grade('mode_reported', 'simple')
         self.assertFalse(passed)
         self.assertIn('claude-output.json', detail)
+
+
+class RoleTests(unittest.TestCase):
+    def role(self, description, prompt='', **extra):
+        return transcripts.role_of(dict(description=description, prompt=prompt, **extra))
+
+    def test_the_description_prefix_names_the_role(self):
+        for role in ('precheck', 'architect', 'tester', 'implementer', 'reviewer'):
+            self.assertEqual(self.role(role.upper() + ': anything at all'), role)
+            self.assertEqual(self.role('  ' + role + ' : spaced'), role)
+
+    def test_the_prefix_beats_other_words_in_the_description(self):
+        self.assertEqual(self.role('implementer: make the store tests pass'), 'implementer')
+        self.assertEqual(self.role('tester: review the plan'), 'tester')
+
+    def test_the_agent_type_names_the_role_when_there_is_no_prefix(self):
+        self.assertEqual(self.role('Store unit', agent_type='code-reviewer'), 'reviewer')
+        self.assertEqual(self.role('Store unit', subagent_type='architect'), 'architect')
+        self.assertEqual(self.role('Store unit', agent_type='general-purpose'), 'other')
+        self.assertEqual(self.role('Store unit', agent_type='Explore'), 'other')
+
+    def test_role_nouns_count_only_as_whole_words_in_the_description(self):
+        self.assertEqual(self.role('The tester writes cases'), 'tester')
+        self.assertEqual(self.role('Reviewers check it'), 'reviewer')
+        self.assertEqual(self.role('Review the diff'), 'reviewer')
+        self.assertEqual(self.role('Architect the design'), 'architect')
+        self.assertEqual(self.role('The implementer adds code'), 'implementer')
+
+    def test_incidental_substrings_are_not_roles(self):
+        self.assertEqual(self.role('Make the store tests pass'), 'other')
+        self.assertEqual(self.role('Fix review findings'), 'other')
+        self.assertEqual(self.role('Preview formats module'), 'other')
+        self.assertEqual(self.role('Implement the latest storage'), 'other')
+        self.assertEqual(self.role('Plan the work'), 'other')
+
+    def test_the_prompt_is_never_used(self):
+        prompt = ('Work in /home/u/workspace/worktrees/fix-code-abc/task, the latest state. '
+                  'You are the reviewer and the tester and the architect.')
+        self.assertEqual(self.role('Unit storage', prompt), 'other')
 
 
 class SubagentsMatchModeTests(ProcessFixture):
@@ -85,39 +134,47 @@ class SubagentsMatchModeTests(ProcessFixture):
 
     def test_simple_allows_none_or_one_helper(self):
         self.assertTrue(self.check('simple', [])[0])
-        self.assertTrue(self.check('simple', [('Implement the fix', 'haiku')])[0])
+        self.assertTrue(self.check('simple', [('implementer: the fix', 'haiku')])[0])
 
     def test_a_spawn_repeated_in_the_transcript_counts_once(self):
         # Real transcripts can log the same tool call in more than one entry.
-        repeated = dict(description='Implement the fix', tool_id='toolu_1')
+        repeated = dict(description='implementer: the fix', tool_id='toolu_1')
         self.assertTrue(self.check('simple', [repeated, repeated])[0])
 
     def test_a_precheck_subagent_does_not_count(self):
-        spawns = [('Precheck: classify the request', 'haiku'), ('Implement the fix', 'haiku')]
+        spawns = [('precheck: classify the request', 'haiku'), ('implementer: the fix', 'haiku')]
         self.assertTrue(self.check('simple', spawns)[0])
 
     def test_simple_rejects_two_subagents_a_tester_or_a_reviewer(self):
-        two = [('Implement the fix', None), ('Implement more', None)]
+        two = [('implementer: the fix', None), ('implementer: more', None)]
         self.assertFalse(self.check('simple', two)[0])
-        self.assertFalse(self.check('simple', [('Tester writes tests', None)])[0])
-        self.assertFalse(self.check('simple', [('Review the diff', None)])[0])
+        self.assertFalse(self.check('simple', [('tester: writes tests', None)])[0])
+        self.assertFalse(self.check('simple', [('reviewer: the diff', None)])[0])
 
-    def test_medium_needs_an_implementer_and_no_tester(self):
-        self.assertEqual(self.check('medium', [('Implement storage unit', 'sonnet')]),
-                         (True, 'found: implementer (Implement storage unit)'))
-        passed, detail = self.check('medium', [])
-        self.assertEqual((passed, detail), (False, 'medium needs an implementer subagent; '
-                                                  'found: no subagents'))
-        passed, detail = self.check('medium', [('Implement x', None), ('Tester: tests', None)])
+    def test_medium_allows_no_subagents_and_optional_implementers_and_reviewer(self):
+        self.assertEqual(self.check('medium', []), (True, 'found: no subagents'))
+        spawns = [('implementer: storage unit', 'sonnet'), ('implementer: cli unit', None),
+                  ('reviewer: the diff', 'opus')]
+        self.assertTrue(self.check('medium', spawns)[0])
+
+    def test_medium_rejects_a_tester_and_an_architect(self):
+        passed, detail = self.check('medium', [('implementer: x', None), ('tester: tests', None)])
         self.assertFalse(passed)
-        self.assertIn('no tester', detail)
+        self.assertIn('medium allows no tester subagent', detail)
+        passed, detail = self.check('medium', [('architect: plan the feature', None)])
+        self.assertFalse(passed)
+        self.assertIn('medium allows no architect subagent', detail)
+
+    def test_medium_allows_an_architect_that_diagnoses_a_repeated_failure(self):
+        spawns = [('architect: diagnose the failing sell test', 'opus')]
+        self.assertTrue(self.check('medium', spawns)[0])
 
     def test_advanced_with_all_four_roles_passes(self):
         passed, detail = self.check('advanced', ADVANCED)
         self.assertTrue(passed)
-        self.assertEqual(detail, 'found: architect (Architect plans the todo CLI); tester '
-                                 '(Tester writes failing tests); implementer (Implementer '
-                                 'builds the store); reviewer (Reviewer inspects the diff)')
+        self.assertEqual(detail, 'found: architect (architect: plan the todo CLI); tester '
+                                 '(tester: write failing tests); implementer (implementer: '
+                                 'build the store); reviewer (reviewer: inspect the diff)')
 
     def test_advanced_without_an_architect_fails_naming_the_gap(self):
         passed, detail = self.check('advanced', ADVANCED[1:])
@@ -125,28 +182,35 @@ class SubagentsMatchModeTests(ProcessFixture):
         self.assertIn('missing architect', detail)
 
     def test_advanced_with_one_agent_as_tester_and_implementer_fails(self):
-        spawns = [ADVANCED[0], ('Implementer writes the tests and the code', 'sonnet'),
+        spawns = [ADVANCED[0], ('The implementer writes the tests and the code', 'sonnet'),
                   ADVANCED[3]]
         passed, detail = self.check('advanced', spawns)
         self.assertFalse(passed)
         self.assertIn('missing tester', detail)
 
-    def test_roles_come_from_the_prompt_when_the_description_has_no_keyword(self):
+    def test_roles_do_not_come_from_the_prompt(self):
         spawns = [dict(description='Task 3', prompt='You are the reviewer of this change.')]
         passed, detail = self.check('advanced', spawns)
-        self.assertIn('reviewer (Task 3)', detail)
+        self.assertIn('other (Task 3)', detail)
 
     def test_the_task_tool_name_counts_as_a_spawn(self):
-        spawns = [dict(description='Implement storage', tool='Task')]
-        self.assertTrue(self.check('medium', spawns)[0])
+        spawns = [dict(description='implementer: storage', tool='Task')]
+        self.assertTrue(self.check('simple', spawns)[0])
 
     def test_metadata_files_add_agents_the_transcript_did_not_show(self):
-        run_files.write_claude_output(self.folder, 'Mode: medium')
+        run_files.write_claude_output(self.folder, 'Mode: simple')
         self.agents([])
         run_files.write_meta(self.projects, [{'agentType': 'general-purpose',
-                                              'description': 'Implement storage',
+                                              'description': 'tester: add cases',
                                               'model': 'sonnet'}])
-        self.assertTrue(self.grade('subagents_match_mode', 'medium')[0])
+        passed, detail = self.grade('subagents_match_mode', 'simple')
+        self.assertEqual((passed, 'tester (tester: add cases)' in detail), (False, True))
+
+    def test_nested_subagents_in_the_metadata_are_ignored(self):
+        run_files.write_claude_output(self.folder, 'Mode: simple')
+        self.agents([])
+        run_files.write_meta(self.projects, [{'description': 'tester: nested', 'spawnDepth': 2}])
+        self.assertTrue(self.grade('subagents_match_mode', 'simple')[0])
 
     def test_missing_transcript_fails_clearly(self):
         run_files.write_claude_output(self.folder, 'Mode: simple')
@@ -192,34 +256,61 @@ class AdvancedArtifactsTests(ProcessFixture):
 
 
 class ReviewerStrongTests(ProcessFixture):
+    REVIEW = 'reviewer: inspect the diff'
+
     def check(self, spawns, main_model=run_files.MAIN_MODEL):
         run_files.write_claude_output(self.folder, 'Mode: advanced')
         self.agents(spawns, main_model=main_model)
         return self.grade('reviewer_strong', 'advanced')
 
     def test_an_opus_reviewer_passes(self):
-        self.assertEqual(self.check(ADVANCED),
-                         (True, 'reviewer model: opus'))
+        self.assertEqual(self.check(ADVANCED), (True, 'reviewer model: opus'))
 
     def test_sonnet_and_haiku_reviewers_fail(self):
         for model in ('sonnet', 'claude-haiku-4-5'):
-            weak = ADVANCED[:3] + [('Reviewer inspects the diff', model)]
+            weak = ADVANCED[:3] + [(self.REVIEW, model)]
             self.assertEqual(self.check(weak),
                              (False, 'reviewer model ' + model + ' is not a strong model'))
 
-    def test_inherited_model_is_the_main_model(self):
-        inherited = ADVANCED[:3] + [('Reviewer inspects the diff', None)]
+    def test_every_reviewer_must_be_strong(self):
+        spawns = ADVANCED + [('reviewer: second look', 'haiku')]
+        self.assertEqual(self.check(spawns),
+                         (False, 'reviewer model haiku is not a strong model'))
+        self.assertEqual(self.check(ADVANCED + [('reviewer: second look', 'opus')]),
+                         (True, 'reviewer model: opus, opus'))
+
+    def test_inherited_model_is_the_main_model_and_synthetic_ones_are_skipped(self):
+        inherited = ADVANCED[:3] + [(self.REVIEW, None)]
         self.assertEqual(self.check(inherited),
                          (True, 'reviewer model: inherited claude-opus-4-5'))
         passed, detail = self.check(inherited, main_model='claude-sonnet-4-5')
         self.assertEqual((passed, detail), (False, 'reviewer model inherited '
                                                    'claude-sonnet-4-5 is not a strong model'))
 
-    def test_metadata_supplies_the_model_the_spawn_did_not_name(self):
-        inherited = ADVANCED[:3] + [('Reviewer inspects the diff', None)]
-        run_files.write_meta(self.projects, [{'description': 'Reviewer inspects the diff',
-                                              'model': 'haiku'}])
-        self.assertEqual(self.check(inherited)[0], False)
+    def test_metadata_matches_by_tool_use_id_before_description(self):
+        spawns = ADVANCED[:3] + [dict(description=self.REVIEW, tool_id='toolu_r')]
+        run_files.write_meta(self.projects, [
+            {'description': 'something else', 'toolUseId': 'toolu_r', 'model': 'haiku'}])
+        self.assertEqual(self.check(spawns),
+                         (False, 'reviewer model haiku is not a strong model'))
+
+    def test_metadata_matches_by_description_without_an_id(self):
+        run_files.write_meta(self.projects, [{'description': self.REVIEW, 'model': 'sonnet'}])
+        passed, _ = self.check(ADVANCED[:3] + [(self.REVIEW, None)])
+        self.assertFalse(passed)
+
+    def test_a_nested_metadata_model_is_ignored(self):
+        run_files.write_meta(self.projects, [{'description': self.REVIEW, 'model': 'haiku',
+                                              'spawnDepth': 2}])
+        self.assertTrue(self.check(ADVANCED[:3] + [(self.REVIEW, None)])[0])
+
+    def test_a_special_agent_type_without_any_model_is_unknown_and_fails(self):
+        spawn = dict(description=self.REVIEW, subagent_type='code-reviewer')
+        passed, detail = self.check(ADVANCED[:3] + [spawn])
+        self.assertEqual((passed, detail), (False, 'reviewer model unknown: agent type '
+                                                   'code-reviewer names no model'))
+        general = dict(description=self.REVIEW, subagent_type='general-purpose')
+        self.assertTrue(self.check(ADVANCED[:3] + [general])[0])
 
     def test_no_reviewer_fails(self):
         self.assertEqual(self.check(ADVANCED[:3]), (False, 'no reviewer subagent found'))

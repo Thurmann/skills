@@ -249,6 +249,16 @@ class ScenarioDefinitionTests(unittest.TestCase):
                 self.assertEqual([check for check in advanced if check in scenario['checks']],
                                  advanced if name == 'new-project' else [])
 
+    def test_prompts_name_the_module_layout_that_makes_the_precheck_honest(self):
+        modules = {
+            'medium-feature': ['errors.py', 'validation.py', 'formats.py', 'models.py',
+                               'storage.py', 'cli.py', 'with_quantity'],
+            'new-project': ['todo/__main__.py', 'todo/cli.py', 'todo/models.py',
+                            'todo/store.py', 'todo/dates.py', 'todo/export.py']}
+        for name, expected in modules.items():
+            for module in expected:
+                self.assertIn(module, self.scenarios[name]['prompt'], name)
+
     def test_only_new_project_suggests_a_larger_budget(self):
         budgets = {name: each['suggested_budget_usd']
                    for name, each in self.scenarios.items() if 'suggested_budget_usd' in each}

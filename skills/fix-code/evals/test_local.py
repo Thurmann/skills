@@ -123,15 +123,17 @@ class LocalTests(unittest.TestCase):
                       '--implementer-model haiku', out)
         self.assertIn('--variant baseline --runs 1', out)
 
-    def test_matrix_prints_github_actions_json(self):
+    def test_matrix_prints_one_entry_per_scenario_variant_and_run(self):
         code, out, _ = self.invoke('--matrix', '--scenarios', 'simple-bug,new-repo',
-                                   '--variant', 'both')
+                                   '--variant', 'both', '--runs', '2')
         self.assertEqual(code, 0)
-        self.assertEqual(json.loads(out), {'include': [
-            {'scenario': 'simple-bug', 'variant': 'skill'},
-            {'scenario': 'simple-bug', 'variant': 'baseline'},
-            {'scenario': 'new-repo', 'variant': 'skill'},
-            {'scenario': 'new-repo', 'variant': 'baseline'}]})
+        entries = json.loads(out)['include']
+        self.assertEqual(len(entries), 8)
+        self.assertEqual(entries[:3], [{'scenario': 'simple-bug', 'variant': 'skill', 'run': 1},
+                                       {'scenario': 'simple-bug', 'variant': 'skill', 'run': 2},
+                                       {'scenario': 'simple-bug', 'variant': 'baseline',
+                                        'run': 1}])
+        self.assertEqual(entries[-1], {'scenario': 'new-repo', 'variant': 'baseline', 'run': 2})
         self.assertEqual(len(out.splitlines()), 1)
 
     def test_matrix_all_and_validation(self):
@@ -139,6 +141,48 @@ class LocalTests(unittest.TestCase):
         self.assertEqual([item['scenario'] for item in json.loads(out)['include']], ALL_IDS)
         self.assertEqual(self.invoke('--matrix', '--scenarios', 'nope')[0], 2)
         self.assertEqual(self.invoke('--matrix', '--runs', 'many')[0], 2)
+
+    def test_the_largest_allowed_matrix_stays_under_github_s_limit(self):
+        _, out, _ = self.invoke('--matrix', '--variant', 'both', '--runs', '10')
+        self.assertEqual(len(json.loads(out)['include']), 120)
+
+    def test_runs_and_budget_are_capped(self):
+        for bad in (['--runs', '11'], ['--budget-usd', '50.5'], ['--budget-usd', 'inf'],
+                    ['--budget-usd', 'nan'], ['--budget-usd', '1e999']):
+            self.assertEqual(self.invoke(*bad)[0], 2, bad)
+        _, out, _ = self.invoke('--scenario', 'simple-bug', '--runs', '10', '--budget-usd', '50')
+        self.assertIn('Worst-case total spend: $500.00 (10 runs x $50.00)', out)
+
+    def test_matrix_requires_a_timeout_that_fits_the_job_limit(self):
+        for bad in ('4', '56', 'x', 'inf'):
+            self.assertEqual(self.invoke('--matrix', '--timeout-min', bad)[0], 2, bad)
+        for good in ('5', '40', '55'):
+            self.assertEqual(self.invoke('--matrix', '--timeout-min', good)[0], 0, good)
+
+    def test_claude_code_version_must_be_latest_or_a_release(self):
+        for good in ('latest', '1.2.3', '2.0.0-beta.1', '10.20.30'):
+            self.assertEqual(self.invoke('--matrix', '--claude-code-version', good)[0], 0, good)
+        for bad in ('1.2', '1.2.3; rm -rf /', '$(id)', 'latest ', 'v1.2.3', '', '1.2.3 --x'):
+            code, _, err = self.invoke('--matrix', '--claude-code-version', bad)
+            self.assertEqual(code, 2, bad)
+            self.assertIn('claude_code_version', err)
+
+    def test_matrix_writes_the_plan_summary_and_warns_on_low_budgets(self):
+        summary = self.root / 'summary.md'
+        summary.write_text('earlier\n')
+        code, out, err = self.invoke('--matrix', '--scenarios', 'simple-bug,new-project',
+                                     '--variant', 'both', '--plan-summary', str(summary))
+        self.assertEqual(code, 0)
+        self.assertEqual(len(json.loads(out)['include']), 4)
+        self.assertEqual(err, 'Warning: new-project suggests a budget of at least $6.00 per '
+                              'run (you set $2.00)\n')
+        self.assertEqual(summary.read_text(),
+                         'earlier\n### fix-code evals plan\n\n'
+                         '- Jobs: 4 (scenario x variant x run)\n'
+                         '- Budget per run: $2.00\n'
+                         '- Worst-case total spend: $8.00\n'
+                         '- Warning: new-project suggests a budget of at least $6.00 per '
+                         'run (you set $2.00)\n')
 
     def test_run_executes_run_main_with_confirm_bypass_once_per_variant(self):
         code, out, _ = self.guarded('--run', '--scenario', 'simple-bug', '--variant', 'both')
