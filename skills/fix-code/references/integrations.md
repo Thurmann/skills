@@ -34,7 +34,7 @@ Suggested bridge payload (schema for an integration author, not a built-in API):
   },
   "request": "Reproduce and fix the retry bug, then open a PR.",
   "models": {
-    "architect": "runtime-validated-id",
+    "architect": "runtime-validated-id (the coordinator role)",
     "implementer": "runtime-validated-id"
   },
   "reply_context": {"channel_id": "configured-id", "thread_id": "original-root"}

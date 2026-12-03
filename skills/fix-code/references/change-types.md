@@ -1,6 +1,6 @@
 # Change-type guidance
 
-This guidance applies within the selected [execution mode](modes.md). Where it mentions design or review, the mode decides who does it: the single agent in Simple, the coordinator in Medium, and the architect and reviewer in Advanced.
+This guidance applies within the selected [execution mode](modes.md). Where it mentions design or review, the mode decides who does it: the single agent in Simple, the coordinator in Medium and Advanced (on the architect-class model), and the reviewer where the mode runs one.
 
 ## Bug
 
