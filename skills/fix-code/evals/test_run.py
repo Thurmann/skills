@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Check prompt and command construction, and drive run.py with a fake claude binary."""
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import prompts  # noqa: E402
+import run  # noqa: E402
+import scenarios  # noqa: E402
+
+REMOTE = '/tmp/box/remote.git'
+NOTE = ('Sandbox note: origin is the local bare repository at /tmp/box/remote.git; there is no '
+        'forge, so a pull request cannot be created: push the task branch and report the PR '
+        'as blocked.')
+FAKE_CLAUDE = '''#!/usr/bin/env python3
+import json, os, sys
+plugin = sys.argv[sys.argv.index('--plugin-dir') + 1] if '--plugin-dir' in sys.argv else None
+log = {'argv': sys.argv[1:], 'cwd': os.getcwd()}
+if plugin:
+    log['plugin_json'] = json.load(open(plugin + '/.claude-plugin/plugin.json'))
+    log['skill_link'] = os.path.realpath(plugin + '/skills/fix-code')
+json.dump(log, open(os.environ['FAKE_CLAUDE_LOG'], 'w'))
+print(json.dumps({'total_cost_usd': 0.12, 'duration_ms': 3000, 'num_turns': 4,
+                  'is_error': False, 'result': 'done'}))
+'''
+
+
+class PromptTests(unittest.TestCase):
+    scenario = {'id': 'x', 'prompt': 'Fix the thing.'}
+
+    def test_skill_variant_invokes_the_plugin_skill_and_adds_the_sandbox_note(self):
+        prompt = prompts.build_prompt(self.scenario, 'skill', REMOTE)
+        self.assertEqual(prompt, '/fixeval:fix-code Fix the thing.\n\n' + NOTE)
+
+    def test_baseline_variant_sends_the_plain_task(self):
+        prompt = prompts.build_prompt(self.scenario, 'baseline', REMOTE)
+        self.assertEqual(prompt, 'Fix the thing.\n\n' + NOTE)
+
+    def test_forced_mode_is_appended(self):
+        scenario = dict(self.scenario, mode='simple')
+        prompt = prompts.build_prompt(scenario, 'skill', REMOTE)
+        self.assertEqual(prompt, '/fixeval:fix-code Fix the thing.\n\nmode=simple\n\n' + NOTE)
+
+    def test_implementer_model_sets_implementer_and_tester(self):
+        prompt = prompts.build_prompt(self.scenario, 'skill', REMOTE, implementer_model='haiku')
+        self.assertIn('\n\nimplementer_model=haiku tester_model=haiku\n\n', prompt)
+
+
+class CommandTests(unittest.TestCase):
+    def test_skill_variant_loads_the_plugin_dir(self):
+        command = prompts.build_command('P', 'skill', 2.5, model='opus', plugin_dir='/p')
+        self.assertEqual(command, [
+            'claude', '-p', 'P', '--output-format', 'json', '--permission-mode',
+            'bypassPermissions', '--max-budget-usd', '2.5', '--model', 'opus',
+            '--plugin-dir', '/p'])
+
+    def test_baseline_variant_disables_slash_commands(self):
+        command = prompts.build_command('P', 'baseline', 1, claude_bin='/bin/fake')
+        self.assertEqual(command, [
+            '/bin/fake', '-p', 'P', '--output-format', 'json', '--permission-mode',
+            'bypassPermissions', '--max-budget-usd', '1', '--disable-slash-commands'])
+
+
+class RunTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='fixeval-test-')
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.fake = self.root / 'fake-claude'
+        self.fake.write_text(FAKE_CLAUDE)
+        self.fake.chmod(self.fake.stat().st_mode | stat.S_IXUSR)
+        self.log = self.root / 'fake.log'
+        self.results = self.root / 'results.jsonl'
+        (self.root / 'work').mkdir()
+        patcher = mock.patch.dict(os.environ, {'FAKE_CLAUDE_LOG': str(self.log)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def invoke(self, *extra):
+        out, err = io.StringIO(), io.StringIO()
+        args = ['--scenario', 'simple-bug', '--claude-bin', str(self.fake), '--results',
+                str(self.results), '--worktrees-root', str(self.root / 'worktrees'),
+                '--work-dir', str(self.root / 'work'), *extra]
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = run.main(args)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_refuses_to_run_without_confirm_bypass(self):
+        code, _, err = self.invoke()
+        self.assertEqual(code, 2)
+        self.assertIn('bypass', err)
+        self.assertFalse(self.log.exists())
+
+    def test_rejects_an_unknown_scenario(self):
+        code, _, err = self.invoke('--confirm-bypass', '--scenario', 'nope')
+        self.assertEqual(code, 2)
+        self.assertIn('nope', err)
+
+    def test_skill_run_uses_a_temporary_plugin_and_records_the_result(self):
+        code, out, _ = self.invoke('--confirm-bypass', '--model', 'haiku', '--budget-usd', '3')
+        self.assertEqual(code, 0)
+        log = json.loads(self.log.read_text())
+        self.assertEqual(log['plugin_json'], {'name': 'fixeval', 'version': '0.0.0',
+                                              'description': 'fix-code under evaluation'})
+        self.assertEqual(Path(log['skill_link']), Path(run.__file__).resolve().parents[1])
+        self.assertTrue(log['argv'][1].startswith('/fixeval:fix-code '))
+        self.assertTrue(Path(log['cwd']).name.startswith('fixeval-simple-bug-'))
+        line = json.loads(self.results.read_text())
+        self.assertEqual((line['scenario'], line['variant'], line['model']),
+                         ('simple-bug', 'skill', 'haiku'))
+        self.assertEqual((line['cost_usd'], line['num_turns'], line['total']), (0.12, 4, 10))
+        self.assertEqual(line['passed'], 2)
+        self.assertIn('simple-bug', out)
+        self.assertFalse(Path(log['cwd']).exists())
+
+    def test_baseline_run_passes_no_plugin_and_keep_leaves_the_sandbox(self):
+        code, _, _ = self.invoke('--confirm-bypass', '--variant', 'baseline', '--keep')
+        self.assertEqual(code, 0)
+        log = json.loads(self.log.read_text())
+        self.assertIn('--disable-slash-commands', log['argv'])
+        self.assertNotIn('--plugin-dir', log['argv'])
+        self.assertTrue(Path(log['cwd']).exists())
+
+    def test_runs_option_repeats_the_scenario(self):
+        self.invoke('--confirm-bypass', '--runs', '2')
+        self.assertEqual(len(self.results.read_text().splitlines()), 2)
+
+
+if __name__ == '__main__':
+    unittest.main()
