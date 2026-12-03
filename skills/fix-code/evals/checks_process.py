@@ -89,11 +89,13 @@ def role_problems(mode, roles):
     if mode == 'simple':
         return (['simple allows at most one subagent'] if len(names) > 1 else []) + \
             ['simple allows no ' + role for role in ('tester', 'reviewer') if role in names]
+    # The coordinator plans, decomposes and diagnoses itself, so no architect agent exists.
+    planned = ['the coordinator plans itself; found an architect subagent'] \
+        if 'architect' in names else []
     if mode == 'medium':
-        # The coordinator may edit itself, and may consult an architect for diagnosis.
-        return ['medium allows no tester subagent'] if 'tester' in names else []
-    needed = ('architect', 'tester', 'implementer', 'reviewer')
-    return ['advanced is missing ' + role for role in needed if role not in names]
+        return (['medium allows no tester subagent'] if 'tester' in names else []) + planned
+    needed = ('tester', 'implementer', 'reviewer')
+    return ['advanced is missing ' + role for role in needed if role not in names] + planned
 
 
 def subagents_match_mode(ctx):
@@ -143,6 +145,10 @@ def advanced_artifacts(ctx):
     return 'plan.md present; ' + str(units) + ' units in the guard state'
 
 
+def is_weak(model):
+    return any(weak in model.lower() for weak in WEAK_MODELS)
+
+
 def reviewer_model(agent, main):
     model = agent['model']
     if model:
@@ -163,10 +169,16 @@ def reviewer_strong(ctx):
     main = transcripts.main_model(transcripts.read_entries(path))
     models = [reviewer_model(agent, main) for agent in reviewers]
     for model in models:
-        if any(weak in model.lower() for weak in WEAK_MODELS):
+        if is_weak(model):
             raise CheckFailed('reviewer model ' + model + ' is not a strong model')
     return 'reviewer model: ' + ', '.join(models)
 
 
 def coordinator_strong(ctx):
-    raise NotImplementedError
+    _, path = agents_of(ctx)
+    model = transcripts.main_model(transcripts.read_entries(path))
+    if not model:
+        raise CheckFailed('coordinator model unknown: no claude-* model in the transcript')
+    if is_weak(model):
+        raise CheckFailed('coordinator model ' + model + ' is not a strong model')
+    return 'coordinator model: ' + model

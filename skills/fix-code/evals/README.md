@@ -128,6 +128,7 @@ graded from `repo/`. Checks that need a task branch fail cleanly when none was p
 | `mode_reported` | the final report names the scenario's `expect_mode` (see below) |
 | `subagents_match_mode` | the subagents spawned fit the expected mode (see below) |
 | `advanced_artifacts` | Advanced only: `.fix-code-progress/plan.md` exists in a task worktree and the guard state lists at least 2 units |
+| `coordinator_strong` | Medium and Advanced: the main (coordinator) model in the transcript is not haiku or sonnet |
 | `reviewer_strong` | Advanced only: the reviewer subagent's model is not haiku or sonnet |
 
 ## Mode and process checks
@@ -149,15 +150,21 @@ session id or transcript makes the dependent checks fail with a clear detail; no
 - `subagents_match_mode` takes every subagent spawn (`Agent` or `Task` tool use in the
   transcript, each tool_use id once, plus any only seen in the metadata; metadata with
   `spawnDepth` above 1 is nested and ignored) and classifies it. Order: (1) the description's
-  role prefix `precheck:`, `architect:`, `tester:`, `implementer:` or `reviewer:`; (2) the
+  role prefix `precheck:`, `tester:`, `implementer:` or `reviewer:` (`architect:` is still
+  recognised, only to be flagged); (2) the
   metadata `agentType` or the spawn's `subagent_type` when it names a role; (3) a whole-word
   role noun in the description (`tester`, `reviewer` or "review the/of", `architect`,
   `implementer`); otherwise `other`. The prompt is never used, and plain verbs or substrings
   ("Make the store tests pass", "Fix review findings", "Preview formats module") are not roles.
   A `precheck` subagent never counts. Simple allows at most one subagent and no tester or
-  reviewer. Medium allows zero subagents (the coordinator may edit itself) and any implementers
-  or a reviewer, and an architect consulted for diagnosis, but no tester. Advanced needs an architect, a tester, an implementer and a reviewer, each a separate
-  agent. The detail lists what was found.
+  reviewer. Medium allows zero subagents (the coordinator edits, plans and diagnoses itself)
+  and any implementers or a reviewer, but no tester. Advanced needs a tester, an implementer and
+  a reviewer, each a separate agent. In Medium and Advanced an `architect` subagent fails ("the
+  coordinator plans itself"): the skill has no separate architect. The detail lists what was
+  found.
+- `coordinator_strong` (Medium and Advanced) takes the main model of the transcript, the first
+  real `claude-*` model, which is the coordinator, and fails it when it contains haiku or sonnet.
+  It shares that rule with `reviewer_strong`. A missing transcript or an unknown main model fails.
 - `advanced_artifacts` finds the guard state in `<repo>/.git/fix-code/*.json`, then looks for
   `.fix-code-progress/plan.md` in its `worktree`, in the folders under its `task_dir`, and in
   `git worktree list`, and counts the state's `units`.
