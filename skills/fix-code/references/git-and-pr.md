@@ -12,7 +12,7 @@ Separate worktree (Advanced, or a bridge-prepared task):
 python3 <skill>/scripts/git_guard.py start --repo <repo> --name <task-slug> --base <verified-base-ref>
 ```
 
-By default the worktree is `~/workspace/worktrees/<repository-directory-name>/fix-code-<slug>-<unique-id>`, even when the source checkout is elsewhere. Optional `--worktree <new-path>` selects a destination outside and separate from the original checkout; the helper rejects destinations inside or above the source checkout. The original checkout is not touched.
+By default the worktree is `~/workspace/worktrees/<repository-directory-name>/fix-code-<slug>-<unique-id>/task`, even when the source checkout is elsewhere. The `fix-code-<slug>-<unique-id>` directory is the task folder: the guard records it in the state as `task_dir`, and unit worktrees go into it too, so every worktree of one change sits in one folder that `clean-worktrees.sh` removes as a whole. Optional `--worktree <new-path>` selects a destination outside and separate from the original checkout (no task folder then; units keep the flat default below); the helper rejects destinations inside or above the source checkout. The original checkout is not touched.
 
 In place (Simple, or Medium before growth):
 
@@ -28,7 +28,7 @@ Medium growth, relocating an in-place task to a worktree after committing:
 python3 <skill>/scripts/git_guard.py relocate --state <state-json> [--worktree <new-path>]
 ```
 
-Requires tracked files clean (commit first). Moves the task branch to a separate worktree and returns the original checkout to its original branch/head. Same destination rules as `start`. It refuses if new untracked, non-ignored files appeared since the task started ("commit or remove new task files first"), if the switch back would overwrite or remove untracked or ignored files, or if the original branch no longer exists; nothing is switched in these cases.
+Requires tracked files clean (commit first). Moves the task branch to a separate worktree (by default `<task-folder>/task`, as for `start`) and returns the original checkout to its original branch/head. Same destination rules as `start`. It refuses if new untracked, non-ignored files appeared since the task started ("commit or remove new task files first"), if the switch back would overwrite or remove untracked or ignored files, or if the original branch no longer exists; nothing is switched in these cases.
 
 Publish an in-place task, after its final commit and before creating the PR:
 
@@ -66,7 +66,7 @@ Only one agent writes in a worktree at a time. To run writers in parallel (Advan
 python3 <skill>/scripts/git_guard.py spawn-unit --state <task-state> --name <unit-name> [--worktree <new-path>]
 ```
 
-This creates the local branch `<task-branch>--<unit-slug>` from the task branch's current HEAD in its own worktree (by default under `~/workspace/worktrees/<repository-directory-name>/`) and writes a unit state next to the task state; the task state lists it under `units`. The unit's writer runs `check --state <unit-state>` before and after its commits, like any task. Unit branches are local only: never push them or open PRs for them.
+This creates the local branch `<task-branch>--<unit-slug>` from the task branch's current HEAD in its own worktree, by default `<task-folder>/<unit-slug>` next to the task worktree (for a task without a task folder, such as one started with `--worktree`: `~/workspace/worktrees/<repository-directory-name>/fix-code-<slug>-<unique-id>--<unit-slug>`), and writes a unit state next to the task state; the task state lists it under `units`. The unit's writer runs `check --state <unit-state>` before and after its commits, like any task. Unit branches are local only: never push them or open PRs for them.
 
 ```text
 python3 <skill>/scripts/git_guard.py rebase-unit --state <task-state> --unit <unit-slug>

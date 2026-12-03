@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Clean up git worktrees living under $WORKSPACE/worktrees/<repo>/<worktree>/.
-# WORKSPACE defaults to ~/workspace.
+# Clean up git worktrees living under $WORKSPACE/worktrees/<repo>/<worktree>/, and task
+# folders $WORKSPACE/worktrees/<repo>/<task>/<worktree>/ that group one change's worktrees
+# (fix-code puts its task and unit worktrees in one). WORKSPACE defaults to ~/workspace.
 #
 # Usage: clean-worktrees.sh [options] [repo ...]
 #   -k, --keep-branches   only remove the worktree directories; keep the git branches
@@ -11,7 +12,8 @@
 #   -h, --help            show this help
 #
 # Without repo arguments an fzf picker is shown (TAB to multi-select).
-# Worktrees are picked with fzf (all preselected) unless -a is given.
+# Worktrees are picked with fzf (all preselected) unless -a is given; a task folder
+# is one entry, and removing it removes all its worktrees and then the folder.
 # Without -k/-y you are also asked which cleanup mode to use.
 
 set -uo pipefail
@@ -24,7 +26,7 @@ DRY_RUN=0
 ASSUME_YES=0
 REPOS=()
 
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -60,14 +62,34 @@ run() {
   fi
 }
 
-# Worktree directories (those with a .git file) directly under a repo folder.
-worktrees_of() {
-  local repo="$1" d
-  for d in "$ROOT/$repo"/*/ "$ROOT/$repo"/.[!.]*/; do
+# Worktree directories (those with a .git file) directly under a folder.
+worktrees_in() {
+  local d
+  for d in "$1"/*/ "$1"/.[!.]*/; do
     d="${d%/}"
     [ -f "$d/.git" ] && echo "$d"
   done
 }
+
+# Cleanup entries of a repo folder: each worktree directly under it, and each task
+# folder (a directory that is not a worktree itself but holds worktrees).
+entries_of() {
+  local repo="$1" d
+  for d in "$ROOT/$repo"/*/ "$ROOT/$repo"/.[!.]*/; do
+    d="${d%/}"
+    if [ -f "$d/.git" ] || { [ -d "$d" ] && [ -n "$(worktrees_in "$d")" ]; }; then echo "$d"; fi
+  done
+}
+
+# The worktrees an entry stands for: itself, or the worktrees in its task folder.
+members_of() {
+  if [ -f "$1/.git" ]; then echo "$1"; else worktrees_in "$1"; fi
+}
+
+is_task_folder() { [ ! -f "$1/.git" ]; }
+
+# Repo folder name of a path under ROOT.
+repo_of() { local rel="${1#"$ROOT/"}"; echo "${rel%%/*}"; }
 
 # Repo folders under ROOT that contain at least one worktree.
 list_repos() {
@@ -75,7 +97,7 @@ list_repos() {
   for d in "$ROOT"/*/ "$ROOT"/.[!.]*/; do
     [ -d "$d" ] || continue
     name="$(basename "$d")"
-    [ -n "$(worktrees_of "$name")" ] && echo "$name"
+    [ -n "$(entries_of "$name")" ] && echo "$name"
   done
 }
 
@@ -123,7 +145,8 @@ describe() {
     flags+=" ${YELLOW}no-upstream${RESET}"
   fi
   flags+="  ${DIM}added $(fmt_date "$(added_epoch "$wt")"), changed $(fmt_date "$(changed_epoch "$wt")")${RESET}"
-  echo "$(basename "$wt")  ${DIM}[$branch]${RESET}$flags"
+  # Path below the repo folder: <worktree> or <task-folder>/<worktree>.
+  echo "${wt#"$ROOT/"*/}  ${DIM}[$branch]${RESET}$flags"
 }
 
 # describe, computed once per worktree per run. fzf previews run in a child shell,
@@ -138,6 +161,31 @@ describe_cached() {
   cat "$f"
 }
 
+# One line for an entry: a worktree's status, or a task folder with its worktree count
+# and the branch of its task worktree.
+describe_entry() {
+  local e="$1" n lead branch
+  is_task_folder "$e" || { describe_cached "$e"; return; }
+  n="$(members_of "$e" | wc -l | tr -d ' ')"
+  lead="$e/task"; [ -f "$lead/.git" ] || lead="$(members_of "$e" | head -1)"
+  branch="$(git -C "$lead" branch --show-current 2>/dev/null)"
+  echo "$(basename "$e")/  ${BOLD}$n worktrees${RESET}  ${DIM}[${branch:-(detached)}]${RESET}"
+}
+
+# describe_entry, followed for a task folder by the status of each of its worktrees.
+describe_entry_long() {
+  local m
+  describe_entry "$1"
+  if is_task_folder "$1"; then
+    while IFS= read -r m; do echo "    $(describe_cached "$m")"; done < <(members_of "$1")
+  fi
+}
+
+# fzf previews run in a child bash; give it the helpers and settings.
+export -f worktrees_in entries_of members_of is_task_folder describe describe_cached \
+  describe_entry describe_entry_long mtimes fmt_date added_epoch changed_epoch
+export ROOT RED YELLOW DIM BOLD RESET GNU_STAT DESC_CACHE
+
 # --- pick repos -----------------------------------------------------------
 if [ ${#REPOS[@]} -eq 0 ]; then
   ALL_REPOS=()
@@ -145,13 +193,11 @@ if [ ${#REPOS[@]} -eq 0 ]; then
   [ ${#ALL_REPOS[@]} -eq 0 ] && { echo "No worktrees found under $ROOT"; exit 0; }
 
   if have_fzf; then
-    export -f worktrees_of describe describe_cached mtimes fmt_date added_epoch changed_epoch
-    export ROOT RED YELLOW DIM RESET GNU_STAT DESC_CACHE
     while IFS= read -r r; do REPOS+=("$r"); done < <(
       printf '%s\n' "${ALL_REPOS[@]}" | fzf --multi --ansi --with-shell 'bash -c' \
         --header 'Pick repos to clean (TAB = select, ctrl-a = all, ENTER = confirm)' \
         --bind 'ctrl-a:select-all' \
-        --preview 'for w in $(worktrees_of {}); do describe_cached "$w"; done' \
+        --preview 'entries_of {} | while IFS= read -r e; do describe_entry_long "$e"; done' \
         --preview-window 'right,60%'
     )
   else
@@ -173,18 +219,20 @@ fi
 TARGETS=()
 for repo in "${REPOS[@]}"; do
   [ -d "$ROOT/$repo" ] || { echo "${YELLOW}Skipping unknown repo: $repo${RESET}" >&2; continue; }
-  while IFS= read -r wt; do TARGETS+=("$wt"); done < <(worktrees_of "$repo")
+  while IFS= read -r wt; do TARGETS+=("$wt"); done < <(entries_of "$repo")
 done
 
 if [ "$ALL_WORKTREES" -eq 0 ] && [ ${#TARGETS[@]} -gt 0 ] && have_fzf; then
   PICKED=()
-  # Each line is "<repo>/<worktree><TAB><status line>"; only the status line is shown.
+  # Each line is "<repo>/<entry><TAB><status line>"; only the status line is shown.
   while IFS=$'\t' read -r rel _; do PICKED+=("$ROOT/$rel"); done < <(
     for wt in "${TARGETS[@]}"; do
-      printf '%s\t%s\n' "${wt#"$ROOT/"}" "$(basename "$(dirname "$wt")")/$(describe_cached "$wt")"
+      printf '%s\t%s\n' "${wt#"$ROOT/"}" "$(repo_of "$wt")/$(describe_entry "$wt")"
     done | fzf --multi --ansi --delimiter '\t' --with-nth 2.. --bind 'start:select-all,ctrl-a:toggle-all' \
-      --header 'Pick worktrees (all preselected, TAB toggles, ctrl-a toggles all)' \
-      --preview "git -C '$ROOT'/{1} log --oneline -10 --color=always; echo; git -C '$ROOT'/{1} status --short"
+      --with-shell 'bash -c' \
+      --header 'Pick worktrees and task folders (all preselected, TAB toggles, ctrl-a toggles all)' \
+      --preview 'e="$ROOT"/{1}; if is_task_folder "$e"; then describe_entry_long "$e"; else
+        git -C "$e" log --oneline -10 --color=always; echo; git -C "$e" status --short; fi'
   )
   TARGETS=(${PICKED[@]+"${PICKED[@]}"})
 fi
@@ -227,7 +275,7 @@ else
     echo "${BOLD}Will remove these worktrees ${RED}and delete their branches${RESET}${BOLD}:${RESET}"
   fi
 fi
-for wt in "${TARGETS[@]}"; do echo "  $(basename "$(dirname "$wt")")/$(describe_cached "$wt")"; done
+for wt in "${TARGETS[@]}"; do echo "  $(repo_of "$wt")/$(describe_entry_long "$wt")"; done
 echo
 
 if [ "$ASSUME_YES" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
@@ -238,8 +286,10 @@ fi
 # --- clean ----------------------------------------------------------------
 FAILED=0
 MAIN_REPOS=()
-for wt in "${TARGETS[@]}"; do
-  echo "${BOLD}$(basename "$(dirname "$wt")")/$(basename "$wt")${RESET}"
+# Remove one worktree and, unless kept, its branch (and its remote branch with -r).
+clean_worktree() {
+  local wt="$1" branch up_remote up_branch common main
+  echo "${BOLD}$(repo_of "$wt")/${wt#"$ROOT/"*/}${RESET}"
   branch="$(git -C "$wt" branch --show-current 2>/dev/null)"
   # Read the upstream now: deleting the local branch drops its config.
   up_remote="" up_branch=""
@@ -258,7 +308,7 @@ for wt in "${TARGETS[@]}"; do
   if [ -z "$main" ] || [ ! -d "$common" ]; then
     echo "  ${YELLOW}main repo not found; deleting directory only${RESET}"
     run rm -rf "$wt"
-    continue
+    return
   fi
 
   if ! run git -C "$main" worktree remove --force "$wt"; then
@@ -286,6 +336,20 @@ for wt in "${TARGETS[@]}"; do
     fi
   elif [ -n "$branch" ]; then
     echo "  ${DIM}kept branch $branch${RESET}"
+  fi
+}
+
+for entry in "${TARGETS[@]}"; do
+  MEMBERS=()
+  while IFS= read -r wt; do MEMBERS+=("$wt"); done < <(members_of "$entry")
+  for wt in ${MEMBERS[@]+"${MEMBERS[@]}"}; do clean_worktree "$wt"; done
+  # The task folder exists only to group these worktrees; remove it with what is left.
+  if is_task_folder "$entry" && [ -d "$entry" ]; then
+    if run rm -rf "$entry"; then
+      [ "$DRY_RUN" -eq 1 ] || echo "${GREEN}removed task folder $(repo_of "$entry")/$(basename "$entry")/${RESET}"
+    else
+      echo "${RED}could not remove task folder $entry${RESET}"; FAILED=1
+    fi
   fi
 done
 

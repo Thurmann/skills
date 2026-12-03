@@ -56,3 +56,4 @@ jobs:
         with:
           python-version: '3.12'
       - run: python scripts/test_install_skills.py
+      - run: python scripts/test_clean_worktrees.py

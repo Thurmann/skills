@@ -210,12 +210,22 @@ def check(state_path):
 
 def plan_worktree(repo, worktree_name, destination):
     worktree = (Path(destination).expanduser().resolve() if destination else
-                Path.home() / 'workspace' / 'worktrees' / repo.name / worktree_name)
+                (Path.home() / 'workspace' / 'worktrees' / repo.name / worktree_name).resolve())
     if worktree.exists():
         raise GuardError('Worktree destination exists; no files were replaced.')
     if worktree == repo or repo in worktree.parents or worktree in repo.parents:
         raise GuardError('Worktree destination must be outside and separate from the original repository.')
     return worktree
+
+
+def plan_task_worktree(repo, folder, destination):
+    """Return the task worktree and its task folder (None for a custom destination).
+
+    By default the task worktree is `<repo-folder>/<folder>/task`, and unit worktrees
+    join it in `<folder>`, so one task's worktrees can be removed as one folder.
+    """
+    worktree = plan_worktree(repo, folder + '/task', destination)
+    return worktree, (None if destination else str(worktree.parent))
 
 
 def ensure_in_place_ready(repo, common):
@@ -260,9 +270,9 @@ def start(repo, name, requested_base=None, destination=None, protect=(), in_plac
     if ref_tip(repo, 'refs/heads/' + branch):
         raise GuardError('Fresh branch unexpectedly exists; choose another task identity.')
     common = common_of(repo)
-    worktree_name = 'fix-code-' + slug + '-' + identity[:10]
+    folder = 'fix-code-' + slug + '-' + identity[:10]
     digest = remote_digest(repo)
-    extra = {'in_place': in_place}
+    extra = {'in_place': in_place, 'task_dir': None}
     if in_place:
         ensure_in_place_ready(repo, common)
         extra['original_branch'] = git(repo, 'symbolic-ref', '--quiet', '--short', 'HEAD',
@@ -273,7 +283,7 @@ def start(repo, name, requested_base=None, destination=None, protect=(), in_plac
         worktree = repo
         git(repo, 'switch', '-c', branch, commit)
     else:
-        worktree = plan_worktree(repo, worktree_name, destination)
+        worktree, extra['task_dir'] = plan_task_worktree(repo, folder, destination)
         worktree.parent.mkdir(parents=True, exist_ok=True)
         git(repo, 'worktree', 'add', '-b', branch, str(worktree), commit)
     state = {'version': 1, 'original_repo': str(repo), 'git_common_dir': str(common),
@@ -331,11 +341,11 @@ def relocate_restored(state_path, state, destination):
         raise GuardError('Original checkout belongs to a different repository.')
     if not ref_tip(original, 'refs/heads/' + state['branch']):
         raise GuardError('The task branch no longer exists.')
-    name = 'fix-code-' + state['branch'].split('/', 1)[-1]
-    worktree = plan_worktree(original, name, destination)
+    folder = 'fix-code-' + state['branch'].split('/', 1)[-1]
+    worktree, task_dir = plan_task_worktree(original, folder, destination)
     worktree.parent.mkdir(parents=True, exist_ok=True)
     git(original, 'worktree', 'add', str(worktree), state['branch'])
-    state.update(worktree=str(worktree), in_place=False, restored=False,
+    state.update(worktree=str(worktree), task_dir=task_dir, in_place=False, restored=False,
                  relocated_from=str(original))
     save_state(state_path, state)
     return check(state_path)
@@ -348,8 +358,9 @@ def relocate(state_path, destination=None):
         return relocate_restored(resolved, state, destination)
     state_path, state, repo = load_in_place_state(state_path)
     original = Path(state['original_repo'])
-    name = 'fix-code-' + state['branch'].split('/', 1)[-1]
-    worktree = plan_worktree(original, name, destination)  # Validate before switching.
+    folder = 'fix-code-' + state['branch'].split('/', 1)[-1]
+    # Validate before switching.
+    worktree, task_dir = plan_task_worktree(original, folder, destination)
     switch_to_original(repo, state)
     try:
         worktree.parent.mkdir(parents=True, exist_ok=True)
@@ -357,7 +368,8 @@ def relocate(state_path, destination=None):
     except (GuardError, OSError):
         git(repo, 'switch', state['branch'])
         raise
-    state.update(worktree=str(worktree), in_place=False, relocated_from=str(repo))
+    state.update(worktree=str(worktree), task_dir=task_dir, in_place=False,
+                 relocated_from=str(repo))
     save_state(state_path, state)
     return check(state_path)
 
