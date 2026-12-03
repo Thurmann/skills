@@ -17,7 +17,7 @@ from common import EVALS, budget_usd, minutes, run_count
 BUDGET_USD = 2.0
 VARIANTS = {'skill': ['skill'], 'baseline': ['baseline'], 'both': ['skill', 'baseline']}
 VERSION = re.compile(r'latest|\d+\.\d+\.\d+([-.][0-9A-Za-z.]+)?')
-MATRIX_TIMEOUT_MIN = (5, 55)  # Minutes a CI job may be given; its own limit is 60.
+MATRIX_TIMEOUT_MIN = (5, 50)  # Leaves setup and grading room inside the 60-minute job.
 RUN_WARNING = ('WARNING: the agent runs with bypassed permissions in your real $HOME, with your '
                'settings, hooks and memory loaded. Its task worktrees are created under '
                '~/workspace/worktrees/fixeval-*. Real model budget is spent.')

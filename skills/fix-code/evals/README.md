@@ -75,7 +75,7 @@ passed), mean cost and minutes, and errors, then the total runs and cost.
 
 Inputs: `scenarios` (comma-separated ids or `all`), `variant` (skill, baseline or both),
 `model`, `implementer_model`, `runs` (1 to 10), `budget_usd` (per run, above 0 and at most 50,
-default 2), `timeout_min` (per run, 5 to 55, default 40) and `claude_code_version` (`latest` or
+default 2), `timeout_min` (per run, 5 to 50, default 40) and `claude_code_version` (`latest` or
 a release such as `1.2.3`, checked before anything is installed). The plan job validates every
 input first, writes the worst-case total spend to the run summary, and adds a warning for each
 scenario whose `suggested_budget_usd` is above the budget.
@@ -151,8 +151,7 @@ session id or transcript makes the dependent checks fail with a clear detail; no
   ("Make the store tests pass", "Fix review findings", "Preview formats module") are not roles.
   A `precheck` subagent never counts. Simple allows at most one subagent and no tester or
   reviewer. Medium allows zero subagents (the coordinator may edit itself) and any implementers
-  or a reviewer, but no tester and no architect unless its description says it diagnoses a
-  failure. Advanced needs an architect, a tester, an implementer and a reviewer, each a separate
+  or a reviewer, and an architect consulted for diagnosis, but no tester. Advanced needs an architect, a tester, an implementer and a reviewer, each a separate
   agent. The detail lists what was found.
 - `advanced_artifacts` finds the guard state in `<repo>/.git/fix-code/*.json`, then looks for
   `.fix-code-progress/plan.md` in its `worktree`, in the folders under its `task_dir`, and in
