@@ -89,12 +89,14 @@ def run_one(args, scenario, number):
     started = time.monotonic()
     output, exit_code, timed_out = run_claude(command, meta['repo'], args.timeout_min)
     minutes = round((time.monotonic() - started) / 60, 2)
-    graded = grade.grade(sandbox_dir, scenario)
-    if args.keep:
-        print('kept sandbox: ' + str(sandbox_dir), file=sys.stderr)
-    else:
-        sandbox.cleanup(sandbox_dir, args.worktrees_root)
-        shutil.rmtree(work, ignore_errors=True)
+    try:
+        graded = grade.grade(sandbox_dir, scenario)
+    finally:  # A grading crash must not leave sandboxes or task worktrees behind.
+        if args.keep:
+            print('kept sandbox: ' + str(sandbox_dir), file=sys.stderr)
+        else:
+            sandbox.cleanup(sandbox_dir, args.worktrees_root)
+            shutil.rmtree(work, ignore_errors=True)
     return dict(timestamp=datetime.now().isoformat(timespec='seconds'), scenario=scenario['id'],
                 variant=args.variant, model=args.model, implementer_model=args.implementer_model,
                 run=number, checks=graded['checks'], passed=graded['passed'],
