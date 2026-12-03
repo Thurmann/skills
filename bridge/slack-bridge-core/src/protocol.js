@@ -25,9 +25,10 @@ function parseModels(options, allowRepo, allowRuntime, runtimes) {
   const parsed = { models: {} };
   const seen = new Set();
   for (const option of options) {
-    const match = /^(repo|runtime|mode|model|precheck_model|architect_model|implementer_model|reviewer_model)=(.*)$/.exec(option);
+    const match = /^(repo|runtime|mode|model|precheck_model|architect_model|coordinator_model|implementer_model|reviewer_model)=(.*)$/.exec(option);
     if (!match) fail(`Unknown argument: ${option}`);
-    const [, key, value] = match;
+    const [, rawKey, value] = match;
+    const key = rawKey === 'coordinator_model' ? 'architect_model' : rawKey;
     if (seen.has(key)) fail(`Duplicate option: ${key}`);
     seen.add(key);
     if (key === 'repo') {

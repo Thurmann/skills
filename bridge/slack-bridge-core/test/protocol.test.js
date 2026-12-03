@@ -165,9 +165,9 @@ test('unknown or invalid options without run or followup throw', () => {
 });
 
 test('coordinator_model is an alias of architect_model; unknown arguments still fail', () => {
-  assert.deepEqual(parseCommand('<@U123ABC> run coordinator_model=opus -- do it', BOT), {
-    command: 'run', models: { architect: 'opus' }, request: 'do it',
+  assert.deepEqual(parseCommand('<@U123ABC> run repo=demo coordinator_model=opus -- do it', BOT), {
+    command: 'run', repo: 'demo', models: { architect: 'opus' }, request: 'do it',
   });
-  assert.throws(() => parseCommand('<@U123ABC> run coordinators_model=opus -- do it', BOT), /Unknown argument: coordinators_model=opus/);
-  assert.throws(() => parseCommand('<@U123ABC> run coordinator_model=a architect_model=b -- do it', BOT), /Duplicate option/);
+  assert.throws(() => parseCommand('<@U123ABC> run repo=demo coordinators_model=opus -- do it', BOT), /Unknown argument: coordinators_model=opus/);
+  assert.throws(() => parseCommand('<@U123ABC> run repo=demo coordinator_model=a architect_model=b -- do it', BOT), /Duplicate option/);
 });

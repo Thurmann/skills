@@ -262,10 +262,10 @@ Plain mentions carry no options, so `key=value` text stays part of the request. 
 Override models **before** the separator (`|`):
 
 ```text
-@Fix Code architect_model=gpt-6.1-sol implementer_model=gpt-6-luna | Add pagination.
+@Fix Code coordinator_model=gpt-6.1-sol implementer_model=gpt-6-luna | Add pagination.
 ```
 
-`model=<id>` overrides every role; a role-specific option takes precedence. `precheck_model=<id>` overrides only the precheck role. Models must be in the configured runtime allowlist.
+`model=<id>` overrides every role; a role-specific option takes precedence. `precheck_model=<id>` overrides only the precheck role. `coordinator_model=<id>` sets the strong model that plans, integrates and reviews; `architect_model=<id>` is an alias. In Medium and Advanced the implementer phase does the coordinator work, so it runs on this model; Simple uses `implementer_model`. Models must be in the configured runtime allowlist.
 
 Complexity modes are selected before the separator too:
 
