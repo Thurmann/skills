@@ -58,15 +58,20 @@ def is_pass(record):
 
 
 def group_row(key, records):
-    checks = mean([record.get('passed', 0) for record in records])
-    total = max(record.get('total', 0) for record in records)
-    cost = mean([record['cost_usd'] for record in records if record.get('cost_usd') is not None])
-    minutes = mean([record['minutes'] for record in records if 'minutes' in record])
-    rate = 100 * sum(map(is_pass, records)) / len(records)
-    return [*key, str(len(records)), '{:g}/{}'.format(round(checks, 1), total),
-            '{:.0f}%'.format(rate), fmt(cost, '{:.2f}'), fmt(minutes, '{:.2f}'),
+    """One table row; errored runs count as runs and errors but not in any average."""
+    scored = [record for record in records if 'error' not in record]
+    errored = len(records) - len(scored)
+    runs = str(len(records)) + (' ({} errored)'.format(errored) if errored else '')
+    costs = [record['cost_usd'] for record in scored if record.get('cost_usd') is not None]
+    checks = rate = None
+    if scored:
+        total = max(record.get('total', 0) for record in scored)
+        checks = '{:g}/{}'.format(round(mean([r.get('passed', 0) for r in scored]), 1), total)
+        rate = 100 * sum(map(is_pass, scored)) / len(scored)
+    return [*key, runs, checks or '-', fmt(rate, '{:.0f}%'), fmt(mean(costs), '{:.2f}'),
+            fmt(mean([r['minutes'] for r in scored if 'minutes' in r]), '{:.2f}'),
             str(sum(record.get('subtype') == BUDGET_STOP for record in records)),
-            str(sum('error' in record for record in records))]
+            str(errored)]
 
 
 def render(records):

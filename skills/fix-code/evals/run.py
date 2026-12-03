@@ -26,6 +26,7 @@ from common import EVALS, EvalError, budget_usd, minutes, run_count
 
 DEFAULT_SKILL_DIR = EVALS.parent
 PLUGIN_JSON = {'name': 'fixeval', 'version': '0.0.0', 'description': 'fix-code under evaluation'}
+BUDGET_STOP = 'error_max_budget_usd'
 BYPASS_WARNING = ('Refusing to run: this executes the agent with permissions bypassed inside '
                   'temporary sandboxes and spends real budget. Re-run with --confirm-bypass.')
 
@@ -69,11 +70,26 @@ def make_plugin(plugin_dir, skill_dir, copy=False):
 
 
 def parse_claude_output(text):
+    """claude's JSON result as a dict, or None when the output is not a JSON object."""
     try:
         data = json.loads(text)
     except ValueError:
-        return {}
-    return data if isinstance(data, dict) else {}
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def claude_failure(output, exit_code, timed_out):
+    """A short reason when claude itself failed, else None. A budget stop is a scored run."""
+    if timed_out:
+        return 'claude timed out'
+    if output is None:
+        return 'claude produced no JSON output'
+    if output.get('subtype') == BUDGET_STOP:
+        return None
+    if output.get('is_error'):
+        text = ' '.join(str(output.get('result') or 'no result').split())
+        return 'claude error: ' + (text[:80] + '\u2026' if len(text) > 80 else text)
+    return 'claude exited ' + str(exit_code) if exit_code else None
 
 
 def stop(process):
@@ -95,7 +111,7 @@ def run_claude(command, repo, timeout_min):
         stdout, _ = process.communicate(timeout=timeout_min * 60)
     except subprocess.TimeoutExpired:
         stop(process)
-        return {}, None, True
+        return None, None, True
     except BaseException:  # Including KeyboardInterrupt: never leave claude running.
         stop(process)
         raise
@@ -117,7 +133,8 @@ def execute(args, scenario, work, record):
     command = prompts.build_command(prompt, args.variant, args.budget_usd, args.model,
                                     plugin_dir, args.claude_bin)
     started = time.monotonic()
-    output, exit_code, timed_out = run_claude(command, meta['repo'], args.timeout_min)
+    parsed, exit_code, timed_out = run_claude(command, meta['repo'], args.timeout_min)
+    output = parsed or {}
     record.update(minutes=round((time.monotonic() - started) / 60, 2), exit_code=exit_code,
                   timed_out=timed_out, cost_usd=output.get('total_cost_usd'),
                   duration_ms=output.get('duration_ms'), num_turns=output.get('num_turns'),
@@ -126,6 +143,9 @@ def execute(args, scenario, work, record):
     (sandbox_dir / 'claude-output.json').write_text(json.dumps(output) + '\n')
     graded = grade.grade(sandbox_dir, scenario, projects_root=args.projects_root)
     record.update(checks=graded['checks'], passed=graded['passed'], total=graded['total'])
+    failure = claude_failure(parsed, exit_code, timed_out)
+    if failure:  # The checks stay for inspection, but the run is not a score.
+        record['error'] = failure
 
 
 def release(args, work):
@@ -165,10 +185,10 @@ def run_one(args, scenario, number):
 
 def summary_row(record):
     models = (record['model'] or 'default') + '/' + (record['implementer_model'] or '-')
-    errored = ' (error)' if 'error' in record else ''
     cost = '-' if record['cost_usd'] is None else '{:.2f}'.format(record['cost_usd'])
     return [record['scenario'], record['variant'], models,
-            str(record['passed']) + '/' + str(record['total']) + errored, cost,
+            'error' if 'error' in record else str(record['passed']) + '/' + str(record['total']),
+            cost,
             str(record['minutes'])]
 
 
@@ -178,6 +198,10 @@ def print_table(records):
     widths = [max(len(row[column]) for row in rows) for column in range(len(rows[0]))]
     for row in rows:
         print('  '.join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip())
+    for record in records:
+        if 'error' in record:
+            print('error: {} / {} run {}: {}'.format(record['scenario'], record['variant'],
+                                                    record['run'], record['error']))
 
 
 def main(argv=None):
