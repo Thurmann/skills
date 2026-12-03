@@ -8,7 +8,7 @@ Inspect `git status --short`, current branch, remotes, and default-branch metada
 
 Use the bundled helper by its absolute path, `<skill>/scripts/git_guard.py`. `start` has two forms, chosen by the workspace rule in SKILL.md. Both create a new `fix-code/<slug>-<unique-id>` branch (never an existing one), record protected local refs and base ancestry, store guard state under the Git common directory, and return JSON paths. Pass `--protect <default-branch-name>` when a non-origin default is not otherwise discoverable or the selected base differs from that default. Never point the helper at existing user files.
 
-Separate worktree (Advanced, or a bridge-prepared task):
+Separate worktree (Advanced, changes to fix-code itself, or a bridge-prepared task):
 
 ```text
 python3 <skill>/scripts/git_guard.py start --repo <repo> --name <task-slug> --base <verified-base-ref>
