@@ -33,7 +33,7 @@ The precheck is a routing decision, not a design. Do not spend strong-model toke
 
 Optimized for speed and the lowest token usage.
 
-- Workspace: new branch in the existing checkout (in place), via `start --in-place`. No worktree.
+- Workspace: new branch in the existing checkout (in place), via `start --in-place`. No worktree, except for changes to the fix-code skill itself, which always use a worktree (see the self-change rule in SKILL.md).
 - One agent does the whole task in one pass: frame, isolate, edit, verify, commit, `finish` (push and restore), and open the PR. Use the cheapest efficient model that can use the required coding and Git tools. If the caller already is that model, it does the work itself. Otherwise delegate the whole task to one implementer with a self-contained brief, except for a tiny change (a few lines in one or two files whose location is already known): then the caller does it itself, because a fresh agent's startup and re-reading cost more time than the cheaper model saves. Report which applied.
 - No architect, no tester, and no reviewer. No multi-agent fan-out, no persistent plan record, and no progress files.
 - Test first, kept minimal: where a practical test path exists, add the smallest test for the change and see it fail before the edit (see the test-first gate in SKILL.md).
@@ -45,7 +45,7 @@ Optimized for speed and the lowest token usage.
 
 Optimized for balancing cost and correctness.
 
-- Workspace: start in place. The coordinator watches for the reviewer rule's "bigger than predicted" triggers while working, not only at final review, and as soon as one fires it commits and `relocates` to a worktree, then continues (and runs the reviewer).
+- Workspace: start in place (except for changes to the fix-code skill itself: worktree from the start, see the self-change rule in SKILL.md). The coordinator watches for the reviewer rule's "bigger than predicted" triggers while working, not only at final review, and as soon as one fires it commits and `relocates` to a worktree, then continues (and runs the reviewer).
 - The coordinator writes a short plan itself: acceptance criteria, units of work, the test seams for each unit (see the test-first gate in SKILL.md), checks, and the conventions brief from [code quality](code-quality.md). The architect is not required. Consult it only for a bounded diagnosis after two failed repairs with the same unresolved cause, or when the work escalates to Advanced.
 - Delegate each bounded subtask to cheap implementer subagents with exact files, worktree, branch, finish condition, and a runnable acceptance check. Run subtasks one at a time by default. Units that own disjoint files may run in parallel on unit branches; integrate each with `integrate-unit` and rerun its checks. The unit and agent lifecycle in Advanced item 4 applies to Medium units too. As in Simple, the coordinator makes a small edit whose location is already known itself, since a fresh subagent's startup and re-reading cost more than the cheaper model saves; the report says so.
 - Each implementer writes its unit's tests first and records that they fail for the expected reason before writing the code (see the test-first gate in SKILL.md). There is no separate tester.
