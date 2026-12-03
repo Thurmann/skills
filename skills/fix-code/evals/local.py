@@ -97,7 +97,13 @@ def matrix(ids, variants):
                         for name in ids for variant in variants]}
 
 
-def plan_text(args, ids, variants):
+def budget_warnings(args, ids, available):
+    return ['Warning: {} suggests a budget of at least ${:.2f} per run (you set ${:.2f})'.format(
+        name, available[name]['suggested_budget_usd'], args.budget_usd)
+        for name in ids if args.budget_usd < available[name].get('suggested_budget_usd', 0)]
+
+
+def plan_text(args, ids, variants, available):
     planned = plan_runs(ids, variants, args.runs)
     lines = ['Plan: {} run(s)'.format(len(planned))]
     lines += ['  {} / {} / run {}'.format(*item) for item in planned]
@@ -106,7 +112,7 @@ def plan_text(args, ids, variants):
         'Budget per run: ${:.2f}'.format(args.budget_usd),
         'Worst-case total spend: ${:.2f} ({} runs x ${:.2f})'.format(
             len(planned) * args.budget_usd, len(planned), args.budget_usd),
-        'Command(s):']
+        *budget_warnings(args, ids, available), 'Command(s):']
     return lines + ['  ' + command_line(run_argv(args, ids, variant)) for variant in variants]
 
 
@@ -136,7 +142,7 @@ def main(argv=None):
     if args.matrix:
         print(json.dumps(matrix(ids, variants)))
         return 0
-    print('\n'.join(plan_text(args, ids, variants)))
+    print('\n'.join(plan_text(args, ids, variants, available)))
     if not args.run:
         print('Nothing was executed. Add --run to execute.')
         return 0

@@ -38,13 +38,13 @@ def run_check(name, ctx):
         return dict(name=name, passed=False, detail=str(failure))
 
 
-def grade(sandbox_dir, scenario, timeout=300, evals_dir=EVALS):
+def grade(sandbox_dir, scenario, timeout=300, evals_dir=EVALS, projects_root=None):
     unknown = [name for name in scenario['checks'] if name not in CHECKS]
     if unknown:
         raise EvalError('unknown checks: ' + ', '.join(unknown))
     meta = json.loads((Path(sandbox_dir) / 'meta.json').read_text())
     with tempfile.TemporaryDirectory(prefix='fixeval-grade-') as scratch:
-        ctx = Context(scenario, meta, scratch, evals_dir, timeout)
+        ctx = Context(scenario, meta, scratch, evals_dir, timeout, sandbox_dir, projects_root)
         results = [run_check(name, ctx) for name in scenario['checks']]
     passed = sum(1 for result in results if result['passed'])
     return dict(scenario=scenario['id'], checks=results, passed=passed, total=len(results))
@@ -54,11 +54,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='Grade a fix-code evaluation sandbox.')
     parser.add_argument('sandbox', type=Path, help='sandbox directory holding meta.json')
     parser.add_argument('--timeout', type=int, default=300, help='seconds per test command')
+    parser.add_argument('--projects-root', type=Path, help='default ~/.claude/projects')
     args = parser.parse_args(argv)
     try:
         meta = json.loads((args.sandbox / 'meta.json').read_text())
         scenario = scenarios.load()[meta['scenario']]
-        print(json.dumps(grade(args.sandbox, scenario, args.timeout), indent=2))
+        graded = grade(args.sandbox, scenario, args.timeout, projects_root=args.projects_root)
+        print(json.dumps(graded, indent=2))
     except (EvalError, OSError, KeyError) as error:
         print('grade failed: ' + str(error), file=sys.stderr)
         return 2
