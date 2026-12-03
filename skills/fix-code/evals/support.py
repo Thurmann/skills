@@ -153,9 +153,9 @@ class LowStockTests(unittest.TestCase):
 WORDCOUNT_FILES = {
     'wordcount/__init__.py': '',
     'wordcount/__main__.py': (
-        'import sys\\n\\n'
-        'with open(sys.argv[1]) as handle:\\n'
-        '    print(len(handle.read().split()))\\n'),
+        'import sys\n\n'
+        'with open(sys.argv[1]) as handle:\n'
+        '    print(len(handle.read().split()))\n'),
     'tests/__init__.py': '',
 }
 
