@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 import checks_git
+import checks_process
 import checks_tests
 import scenarios
 from common import EVALS, EvalError
@@ -24,7 +25,10 @@ CHECKS = {function.__name__: function
                            checks_tests.tests_changed,
                            checks_tests.new_tests_fail_on_base,
                            checks_tests.suite_passes_on_branch, checks_tests.hidden_acceptance,
-                           checks_tests.no_skipped_tests)}
+                           checks_tests.no_skipped_tests, checks_process.mode_reported,
+                           checks_process.subagents_match_mode,
+                           checks_process.advanced_artifacts,
+                           checks_process.reviewer_strong)}
 
 
 def run_check(name, ctx):

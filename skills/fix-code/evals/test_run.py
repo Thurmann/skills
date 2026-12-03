@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import prompts  # noqa: E402
 import run  # noqa: E402
 import scenarios  # noqa: E402
+import support_run  # noqa: E402
 
 REMOTE = '/tmp/box/remote.git'
 NOTE = ('Sandbox note: origin is the local bare repository at /tmp/box/remote.git; there is no '
@@ -124,6 +125,7 @@ class RunTests(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         args = ['--scenario', 'simple-bug', '--claude-bin', str(self.fake), '--results',
                 str(self.results), '--worktrees-root', str(self.root / 'worktrees'),
+                '--projects-root', str(self.root / 'projects'),
                 '--work-dir', str(self.root / 'work'), *extra]
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = run.main(args)
@@ -152,7 +154,7 @@ class RunTests(unittest.TestCase):
         line = json.loads(self.results.read_text())
         self.assertEqual((line['scenario'], line['variant'], line['model']),
                          ('simple-bug', 'skill', 'haiku'))
-        self.assertEqual((line['cost_usd'], line['num_turns'], line['total']), (0.12, 4, 11))
+        self.assertEqual((line['cost_usd'], line['num_turns'], line['total']), (0.12, 4, 13))
         self.assertEqual(line['passed'], 2)
         self.assertIn('simple-bug', out)
         self.assertFalse(Path(log['cwd']).exists())
@@ -170,6 +172,21 @@ class RunTests(unittest.TestCase):
         self.invoke('--confirm-bypass')
         argv = json.loads(self.log.read_text())['argv']
         self.assertEqual(argv[argv.index('--max-budget-usd') + 1], '2.0')
+
+    def test_claude_output_is_saved_in_the_sandbox_for_grading(self):
+        self.invoke('--confirm-bypass', '--keep')
+        sandbox_dir = Path(json.loads(self.log.read_text())['cwd']).parent
+        saved = json.loads((sandbox_dir / 'claude-output.json').read_text())
+        self.assertEqual((saved['result'], saved['session_id']), ('done', 'sess-123'))
+
+    def test_process_checks_read_the_transcript_found_under_projects_root(self):
+        self.install(FAKE_CLAUDE.replace("'result': 'done'", "'result': 'Mode: Simple'"))
+        support_run.write_transcript(self.root / 'projects', [], session_id='sess-123')
+        self.invoke('--confirm-bypass')
+        line = self.results_lines()[0]
+        found = {check['name']: check['passed'] for check in line['checks']}
+        self.assertEqual((found['mode_reported'], found['subagents_match_mode']), (True, True))
+        self.assertEqual(line['passed'], 4)
 
     def test_baseline_run_passes_no_plugin_and_keep_leaves_the_sandbox(self):
         code, _, _ = self.invoke('--confirm-bypass', '--variant', 'baseline', '--keep')
@@ -200,7 +217,7 @@ class RunTests(unittest.TestCase):
         lines = self.results_lines()
         self.assertEqual(len(lines), 2)
         self.assertIn('no-such-claude', lines[0]['error'])
-        self.assertEqual((lines[0]['passed'], lines[0]['total']), (0, 11))
+        self.assertEqual((lines[0]['passed'], lines[0]['total']), (0, 13))
         self.assertIn('scenario', out)
         self.assertEqual(list((self.root / 'work').iterdir()), [])
 

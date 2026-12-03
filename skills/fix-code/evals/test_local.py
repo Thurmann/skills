@@ -21,7 +21,8 @@ import json, os, sys
 open(os.environ['FAKE_CLAUDE_LOG'], 'a').write(json.dumps(sys.argv[1:]) + '\\n')
 print(json.dumps({'total_cost_usd': 0.12, 'num_turns': 4, 'is_error': False}))
 '''
-ALL_IDS = ['simple-bug', 'dirty-checkout', 'failing-baseline', 'medium-feature', 'new-repo']
+ALL_IDS = ['simple-bug', 'dirty-checkout', 'failing-baseline', 'medium-feature', 'new-repo',
+           'new-project']
 
 
 class LocalTests(unittest.TestCase):
@@ -85,7 +86,7 @@ class LocalTests(unittest.TestCase):
         _, out, _ = self.invoke()
         for name in ALL_IDS:
             self.assertIn(name + ' / skill / run 1', out)
-        self.assertIn('(5 runs x $2.00)', out)
+        self.assertIn('(6 runs x $2.00)', out)
 
     def test_scenarios_select_by_repeated_flag_and_comma_list(self):
         _, out, _ = self.invoke('--scenario', 'simple-bug', '--scenarios', 'new-repo,simple-bug')
@@ -105,7 +106,7 @@ class LocalTests(unittest.TestCase):
     def test_list_prints_ids_with_the_prompt_s_first_sentence(self):
         code, out, _ = self.invoke('--list')
         self.assertEqual(code, 0)
-        self.assertEqual(len(out.splitlines()), 5)
+        self.assertEqual(len(out.splitlines()), 6)
         self.assertEqual(out.splitlines()[0], 'simple-bug  Orders of exactly 10 items should '
                          'get the 10% bulk discount, as the README and the docstring in '
                          'orders/discount.py say (10 or more), but order_total gives them no '
@@ -152,6 +153,22 @@ class LocalTests(unittest.TestCase):
         self.assertEqual([(item['variant'], item['cost_usd']) for item in lines],
                          [('skill', 0.12), ('baseline', 0.12)])
         self.assertEqual(calls[0][calls[0].index('--max-budget-usd') + 1], '2.0')
+
+    def test_budget_below_a_scenario_s_suggestion_warns_in_the_plan(self):
+        _, out, _ = self.invoke('--scenario', 'new-project')
+        self.assertIn('Warning: new-project suggests a budget of at least $6.00 per run '
+                      '(you set $2.00)', out)
+        self.assertEqual(out.splitlines()[-1], 'Nothing was executed. Add --run to execute.')
+
+    def test_no_warning_when_the_budget_meets_the_suggestion_or_none_is_made(self):
+        self.assertNotIn('Warning', self.invoke('--scenario', 'new-project',
+                                                '--budget-usd', '6')[1])
+        self.assertNotIn('Warning', self.invoke('--scenario', 'simple-bug')[1])
+
+    def test_run_prints_the_budget_warning_before_executing(self):
+        _, out, _ = self.guarded('--run', '--scenario', 'new-project')
+        self.assertIn('Warning: new-project suggests a budget of at least $6.00', out)
+        self.assertLess(out.index('Warning: new-project'), out.index('WARNING: the agent runs'))
 
     def test_run_returns_non_zero_when_an_invocation_errors(self):
         code, _, _ = self.invoke('--run', '--scenario', 'simple-bug', '--results',

@@ -3,6 +3,8 @@ import os
 from pathlib import Path
 import subprocess
 
+from support_refs import REFERENCE as EXTRA_REFERENCE
+
 EVALS = Path(__file__).resolve().parent
 TASK_BRANCH = 'fix-code/simulated-task'
 
@@ -107,57 +109,6 @@ class TaxTests(unittest.TestCase):
         self.assertEqual(total_with_tax(100.0, 0.25), 125.0)
 '''
 
-LOW_STOCK_CLI = '''"""Command line interface for the inventory tools."""
-import argparse
-
-from inventory.report import summary
-from inventory.storage import load_items
-
-
-def build_parser():
-    parser = argparse.ArgumentParser(prog='inventory')
-    commands = parser.add_subparsers(dest='command', required=True)
-    summary_parser = commands.add_parser('summary', help='print item and unit totals')
-    summary_parser.add_argument('csv')
-    low = commands.add_parser('low-stock', help='list items below a quantity threshold')
-    low.add_argument('csv')
-    low.add_argument('--threshold', type=int, default=5)
-    return parser
-
-
-def main(argv=None):
-    args = build_parser().parse_args(argv)
-    items = load_items(args.csv)
-    if args.command == 'summary':
-        print(summary(items))
-    else:
-        for item in sorted(items, key=lambda each: each.name):
-            if item.quantity < args.threshold:
-                print(item.name + ': ' + str(item.quantity))
-    return 0
-'''
-
-LOW_STOCK_TEST = '''import contextlib
-import io
-import os
-import tempfile
-import unittest
-
-from inventory import cli
-
-
-class LowStockTests(unittest.TestCase):
-    def test_lists_items_below_default_threshold(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = os.path.join(folder, 'items.csv')
-            with open(path, 'w') as handle:
-                handle.write('name,quantity\\nbolt,9\\nnut,2\\n')
-            out = io.StringIO()
-            with contextlib.redirect_stdout(out):
-                cli.main(['low-stock', path])
-        self.assertEqual(out.getvalue(), 'nut: 2\\n')
-'''
-
 WORDCOUNT_FILES = {
     'wordcount/__init__.py': '',
     'wordcount/__main__.py': (
@@ -193,10 +144,9 @@ REFERENCE = {
     'dirty-checkout': SIMPLE_BUG,
     'failing-baseline': {'tests': {'tests/test_tax.py': TAX_TEST},
                          'fix': {'orders/tax.py': TAX_MODULE}},
-    'medium-feature': {'tests': {'tests/test_cli_low_stock.py': LOW_STOCK_TEST},
-                       'fix': {'inventory/cli.py': LOW_STOCK_CLI}},
     'new-repo': {'tests': {'tests/__init__.py': '',
                            'tests/test_wordcount.py': WORDCOUNT_TEST},
                  'fix': {key: value for key, value in WORDCOUNT_FILES.items()
                          if key != 'tests/__init__.py'}},
 }
+REFERENCE.update(EXTRA_REFERENCE)

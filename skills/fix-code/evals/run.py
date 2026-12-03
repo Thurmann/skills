@@ -141,7 +141,8 @@ def run_one(args, scenario, number):
                   scenario=scenario['id'], variant=args.variant, model=args.model,
                   implementer_model=args.implementer_model, run=number, checks=[], passed=0,
                   total=len(scenario['checks']), cost_usd=None, duration_ms=None,
-                  num_turns=None, is_error=None, session_id=None, exit_code=None, timed_out=False, minutes=0)
+                  num_turns=None, is_error=None, session_id=None,
+                  exit_code=None, timed_out=False, minutes=0)
     expected = (EvalError, OSError, subprocess.SubprocessError, ValueError)
     work = Path(tempfile.mkdtemp(prefix='fixeval-', dir=args.work_dir)).resolve()
     try:
