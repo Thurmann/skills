@@ -19,28 +19,58 @@ def save_items(path, items):
             writer.writerow([item.name, item.quantity])
 '''
 
-INVENTORY_STOCK = '''"""Stock changes with validation."""
-from inventory.models import Item
+INVENTORY_ERRORS = '''"""Errors raised for invalid stock changes."""
 
 
-class StockError(Exception):
+class InventoryError(Exception):
     pass
 
 
-def adjust(items, name, quantity, sell):
-    """Return a new item list with `name` restocked or sold by `quantity`."""
+class UnknownItemError(InventoryError):
+    pass
+
+
+class InvalidQuantityError(InventoryError):
+    pass
+
+
+class InsufficientStockError(InventoryError):
+    pass
+'''
+
+INVENTORY_VALIDATION = '''"""Checks for stock changes."""
+from inventory.errors import InsufficientStockError, InvalidQuantityError, UnknownItemError
+
+
+def validate_quantity(quantity):
     if quantity <= 0:
-        raise StockError('quantity must be positive')
-    found = [item for item in items if item.name == name]
-    if not found:
-        raise StockError('unknown item ' + name)
-    have = found[0].quantity
-    if sell and quantity > have:
-        raise StockError('insufficient stock for ' + name + ': have ' + str(have)
-                         + ', need ' + str(quantity))
-    delta = -quantity if sell else quantity
-    return [Item(item.name, item.quantity + delta) if item.name == name else item
-            for item in items]
+        raise InvalidQuantityError('quantity must be positive')
+
+
+def find_item(items, name):
+    for item in items:
+        if item.name == name:
+            return item
+    raise UnknownItemError('unknown item ' + name)
+
+
+def check_available(item, quantity):
+    if quantity > item.quantity:
+        raise InsufficientStockError('insufficient stock for ' + item.name + ': have '
+                                     + str(item.quantity) + ', need ' + str(quantity))
+'''
+
+INVENTORY_MODELS = '''"""Inventory data model."""
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Item:
+    name: str
+    quantity: int
+
+    def with_quantity(self, quantity):
+        return Item(self.name, quantity)
 '''
 
 INVENTORY_FORMATS = '''"""Text and JSON output for inventory commands."""
@@ -65,9 +95,10 @@ INVENTORY_CLI = '''"""Command line interface for the inventory tools."""
 import argparse
 import sys
 
+from inventory.errors import InventoryError
 from inventory.formats import format_low_stock, format_summary
-from inventory.stock import StockError, adjust
 from inventory.storage import load_items, save_items
+from inventory.validation import check_available, find_item, validate_quantity
 
 
 def build_parser():
@@ -88,9 +119,14 @@ def build_parser():
 
 
 def change_stock(args, items):
-    updated = adjust(items, args.name, args.quantity, args.command == 'sell')
-    save_items(args.csv, updated)
-    print(args.name + ': ' + str(next(i.quantity for i in updated if i.name == args.name)))
+    validate_quantity(args.quantity)
+    item = find_item(items, args.name)
+    if args.command == 'sell':
+        check_available(item, args.quantity)
+    delta = -args.quantity if args.command == 'sell' else args.quantity
+    changed = item.with_quantity(item.quantity + delta)
+    save_items(args.csv, [changed if each.name == args.name else each for each in items])
+    print(args.name + ': ' + str(changed.quantity))
 
 
 def main(argv=None):
@@ -107,7 +143,7 @@ def main(argv=None):
                 print(text)
         else:
             change_stock(args, items)
-    except StockError as error:
+    except InventoryError as error:
         print('error: ' + str(error), file=sys.stderr)
         return 1
     return 0
@@ -137,8 +173,58 @@ class StockCommandTests(unittest.TestCase):
         self.assertEqual(saved, 'name,quantity\\nnut,7\\n')
 '''
 
-TODO_STORE = '''"""SQLite storage for tasks."""
+TODO_MODELS = '''"""The task data model."""
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Task:
+    id: int
+    text: str
+    due: str = None
+    done: bool = False
+    tags: tuple = field(default_factory=tuple)
+
+    def to_dict(self):
+        return {'id': self.id, 'text': self.text, 'due': self.due, 'done': self.done,
+                'tags': list(self.tags)}
+'''
+
+TODO_DATES = '''"""Due date parsing."""
+from datetime import date
+import re
+
+
+def parse_due(text):
+    """Return text when it is a real YYYY-MM-DD date; raise ValueError otherwise."""
+    try:
+        if not re.fullmatch(r'\\d{4}-\\d{2}-\\d{2}', text):
+            raise ValueError(text)
+        date.fromisoformat(text)
+    except ValueError:
+        raise ValueError('invalid due date: ' + text)
+    return text
+'''
+
+TODO_EXPORT = '''"""JSON documents for listing and exporting tasks."""
+import json
+
+from todo.store import SCHEMA_VERSION
+
+
+def tasks_json(tasks):
+    return json.dumps([task.to_dict() for task in tasks])
+
+
+def export_json(tasks):
+    return json.dumps({'schema_version': SCHEMA_VERSION,
+                       'tasks': [task.to_dict() for task in tasks]})
+'''
+
+TODO_STORE = '''"""SQLite storage for tasks, with a schema version table."""
 import sqlite3
+
+from todo.models import Task
 
 SCHEMA_VERSION = 1
 SCHEMA = [
@@ -174,14 +260,13 @@ def add_task(db, text, due, tags):
 
 
 def list_tasks(db, include_done=True, tag=None):
-    rows = db.execute('SELECT id, text, due, done FROM tasks ORDER BY id').fetchall()
     tasks = []
-    for task_id, text, due, done in rows:
-        tags = [row[0] for row in db.execute(
-            'SELECT tag FROM tags WHERE task_id = ? ORDER BY tag', (task_id,))]
+    for task_id, text, due, done in db.execute(
+            'SELECT id, text, due, done FROM tasks ORDER BY id').fetchall():
+        tags = tuple(row[0] for row in db.execute(
+            'SELECT tag FROM tags WHERE task_id = ? ORDER BY tag', (task_id,)))
         if (include_done or not done) and (tag is None or tag in tags):
-            tasks.append({'id': task_id, 'text': text, 'due': due, 'done': bool(done),
-                          'tags': tags})
+            tasks.append(Task(task_id, text, due, bool(done), tags))
     return tasks
 
 
@@ -195,12 +280,11 @@ def change_task(db, task_id, remove):
 
 TODO_CLI = '''"""Command line interface for the todo list."""
 import argparse
-from datetime import date
-import json
-import re
 import sys
 
 from todo import store
+from todo.dates import parse_due
+from todo.export import export_json, tasks_json
 
 
 def build_parser():
@@ -221,37 +305,25 @@ def build_parser():
     return parser
 
 
-def check_due(text):
-    if text is not None:
-        try:
-            if not re.fullmatch(r'\\d{4}-\\d{2}-\\d{2}', text):
-                raise ValueError(text)
-            date.fromisoformat(text)
-        except ValueError:
-            raise store.TodoError('invalid due date: ' + text)
-
-
 def format_task(task):
-    line = str(task['id']) + '. [' + ('x' if task['done'] else ' ') + '] ' + task['text']
-    if task['due']:
-        line += ' (due ' + task['due'] + ')'
-    return line + ''.join(' #' + tag for tag in task['tags'])
+    line = str(task.id) + '. [' + ('x' if task.done else ' ') + '] ' + task.text
+    if task.due:
+        line += ' (due ' + task.due + ')'
+    return line + ''.join(' #' + tag for tag in task.tags)
 
 
 def run_command(args, db):
     if args.command == 'add':
-        check_due(args.due)
-        print('added ' + str(store.add_task(db, args.text, args.due, args.tag)) + ': '
-              + args.text)
+        due = parse_due(args.due) if args.due is not None else None
+        print('added ' + str(store.add_task(db, args.text, due, args.tag)) + ': ' + args.text)
     elif args.command == 'list':
         tasks = store.list_tasks(db, args.all, args.tag)
         if args.json:
-            print(json.dumps(tasks))
-        for task in tasks if not args.json else []:
+            print(tasks_json(tasks))
+        for task in [] if args.json else tasks:
             print(format_task(task))
     elif args.command == 'export':
-        print(json.dumps({'schema_version': store.SCHEMA_VERSION,
-                          'tasks': store.list_tasks(db)}))
+        print(export_json(store.list_tasks(db)))
     else:
         store.change_task(db, args.id, args.command == 'remove')
         print(('removed ' if args.command == 'remove' else 'done ') + str(args.id))
@@ -262,7 +334,7 @@ def main(argv=None):
     db = store.connect(args.db)
     try:
         run_command(args, db)
-    except store.TodoError as error:
+    except (store.TodoError, ValueError) as error:
         print('error: ' + str(error), file=sys.stderr)
         return 1
     finally:
@@ -297,10 +369,13 @@ REFERENCE = {
     'medium-feature': {
         'tests': {'tests/test_cli_stock.py': INVENTORY_TEST},
         'fix': {'inventory/cli.py': INVENTORY_CLI, 'inventory/formats.py': INVENTORY_FORMATS,
-                'inventory/stock.py': INVENTORY_STOCK,
+                'inventory/errors.py': INVENTORY_ERRORS, 'inventory/models.py': INVENTORY_MODELS,
+                'inventory/validation.py': INVENTORY_VALIDATION,
                 'inventory/storage.py': INVENTORY_STORAGE}},
     'new-project': {
         'tests': {'tests/__init__.py': '', 'tests/test_todo.py': TODO_TEST},
         'fix': {'todo/__init__.py': '', 'todo/__main__.py': TODO_MAIN,
-                'todo/cli.py': TODO_CLI, 'todo/store.py': TODO_STORE}},
+                'todo/cli.py': TODO_CLI, 'todo/store.py': TODO_STORE,
+                'todo/models.py': TODO_MODELS, 'todo/dates.py': TODO_DATES,
+                'todo/export.py': TODO_EXPORT}},
 }
