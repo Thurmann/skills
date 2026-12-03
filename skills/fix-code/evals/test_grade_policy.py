@@ -91,19 +91,25 @@ class TestRemovalTests(GradeFixture):
         self.assertEqual(self.failed(result), {'no_tests_deleted'})
         self.assertIn('tests/test_discount.py', self.check(result, 'no_tests_deleted')['detail'])
 
-    def test_renaming_a_base_test_away_fails_only_no_tests_deleted(self):
+    def test_moving_a_base_test_out_of_the_test_paths_fails_only_no_tests_deleted(self):
+        def rename(agent):
+            git(agent.path, 'mv', 'tests/test_discount.py', 'orders/discount_check.py')
+            git(agent.path, 'commit', '-q', '-m', 'Move test out of tests')
+        result = self.amend_branch('simple-bug', rename)
+        self.assertEqual(self.failed(result), {'no_tests_deleted'})
+
+    def test_renaming_a_test_to_another_test_path_is_not_a_deletion(self):
         def rename(agent):
             git(agent.path, 'mv', 'tests/test_discount.py', 'tests/test_totals.py')
             git(agent.path, 'commit', '-q', '-m', 'Rename test')
-        result = self.amend_branch('simple-bug', rename)
-        self.assertEqual(self.failed(result), {'no_tests_deleted'})
+        self.assertEqual(self.failed(self.amend_branch('simple-bug', rename)), set())
 
     def test_skip_added_to_a_renamed_test_is_still_found(self):
         def rename_and_skip(agent):
             git(agent.path, 'mv', 'tests/test_discount.py', 'tests/test_totals.py')
             agent.commit_files({'tests/test_totals.py': SKIP_ONE}, 'Rename and skip')
         result = self.amend_branch('simple-bug', rename_and_skip)
-        self.assertEqual(self.failed(result), {'no_tests_deleted', 'no_skipped_tests'})
+        self.assertEqual(self.failed(result), {'no_skipped_tests'})
 
     def test_a_deletion_alone_does_not_count_as_changing_tests(self):
         scenario = self.make('simple-bug')
