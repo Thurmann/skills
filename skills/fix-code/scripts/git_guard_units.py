@@ -55,6 +55,9 @@ def spawn_unit(state_path, name, destination=None):
     branch = task['branch'] + '--' + slug
     if slug in task.get('units', {}) or ref_tip(task['worktree'], 'refs/heads/' + branch):
         raise GuardError('Unit already exists: ' + slug)
+    task_dir = task.get('task_dir')
+    if not destination and task_dir:
+        destination = Path(task_dir) / slug  # Share the task folder with the task worktree.
     path = plan_worktree(Path(task['original_repo']),
                          'fix-code-' + branch.split('/', 1)[-1], destination)
     head = git(task['worktree'], 'rev-parse', '--verify', 'HEAD')

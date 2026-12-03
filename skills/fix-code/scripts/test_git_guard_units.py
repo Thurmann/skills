@@ -164,5 +164,51 @@ class UnitBranchTests(GuardFixture):
         self.assertEqual(self.git(self.repo, 'branch', '--show-current'), 'main')
 
 
+class TaskFolderTests(GuardFixture):
+    """Default worktrees of one task share a task folder, so it can be removed as one."""
+
+    def setUp(self):
+        super().setUp()
+        self.env['HOME'] = str(self.root/'home')
+        self.repo_folder = self.root/'home'/'workspace'/'worktrees'/'source'
+
+    def default_start(self, *extra):
+        return self.guard('start', '--repo', self.repo, '--name', 'fixture change',
+                          '--base', 'main', *extra)
+
+    def test_default_task_worktree_is_inside_its_task_folder(self):
+        task = self.default_start()
+        worktree = Path(task['worktree'])
+        self.assertEqual(worktree.name, 'task')
+        self.assertEqual(worktree.parent.parent, self.repo_folder.resolve())
+        self.assertEqual(worktree.parent.name, 'fix-code-' + task['branch'].split('/', 1)[1])
+
+    def test_default_units_share_the_task_folder(self):
+        task = self.default_start()
+        alpha = self.guard('spawn-unit', '--state', task['state'], '--name', 'Impl Alpha')
+        tester = self.guard('spawn-unit', '--state', task['state'], '--name', 'tester')
+        folder = Path(task['worktree']).parent
+        self.assertEqual(Path(alpha['worktree']), folder/'impl-alpha')
+        self.assertEqual(Path(tester['worktree']), folder/'tester')
+        self.assertEqual(sorted(p.name for p in folder.iterdir()),
+                         ['impl-alpha', 'task', 'tester'])
+
+    def test_relocate_default_uses_a_task_folder(self):
+        task = self.guard('start', '--repo', self.repo, '--name', 'fixture change',
+                          '--base', 'main', '--in-place')
+        moved = self.guard('relocate', '--state', task['state'])
+        worktree = Path(moved['worktree'])
+        self.assertEqual(worktree.name, 'task')
+        self.assertEqual(worktree.parent.parent, self.repo_folder.resolve())
+        unit = self.guard('spawn-unit', '--state', task['state'], '--name', 'alpha')
+        self.assertEqual(Path(unit['worktree']), worktree.parent/'alpha')
+
+    def test_custom_task_worktree_keeps_flat_unit_default(self):
+        task = self.default_start('--worktree', self.root/'elsewhere')
+        unit = self.guard('spawn-unit', '--state', task['state'], '--name', 'alpha')
+        self.assertEqual(Path(unit['worktree']).resolve(), self.repo_folder.resolve() /
+                         ('fix-code-' + task['branch'].split('/', 1)[1] + '--alpha'))
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
