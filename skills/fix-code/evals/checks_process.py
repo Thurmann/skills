@@ -119,9 +119,12 @@ def guard_states(ctx):
     states = []
     for path in sorted((ctx.repo / '.git' / 'fix-code').glob('*.json')):
         try:
-            states.append(json.loads(path.read_text()))
+            state = json.loads(path.read_text())
         except ValueError:
             continue
+        # Unit states ('<task>--<unit>.json') sit beside the task state but list no units.
+        if isinstance(state, dict) and 'unit' not in state:
+            states.append(state)
     return states
 
 
