@@ -73,16 +73,30 @@ def parse_claude_output(text):
     return data if isinstance(data, dict) else {}
 
 
+def stop(process):
+    """Kill claude's whole process group, so nothing it started keeps running or spending."""
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):  # Group already gone (macOS: EPERM).
+        pass
+    process.wait()
+    for stream in (process.stdout, process.stderr):
+        stream.close()
+
+
 def run_claude(command, repo, timeout_min):
-    # A new session lets a timeout kill claude and every process it started.
+    # A new session keeps a terminal Ctrl-C away from claude, so we must kill it ourselves.
     process = subprocess.Popen(command, cwd=str(repo), text=True, start_new_session=True,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         stdout, _ = process.communicate(timeout=timeout_min * 60)
     except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGKILL)
-        process.communicate()
+        stop(process)
         return {}, None, True
+    except BaseException:  # Including KeyboardInterrupt: never leave claude running.
+        stop(process)
+        raise
+    stop(process)
     return parse_claude_output(stdout), process.returncode, False
 
 
@@ -131,13 +145,15 @@ def run_one(args, scenario, number):
     expected = (EvalError, OSError, subprocess.SubprocessError, ValueError)
     work = Path(tempfile.mkdtemp(prefix='fixeval-', dir=args.work_dir)).resolve()
     try:
-        execute(args, scenario, work, record)
-    except expected as error:
-        record['error'] = type(error).__name__ + ': ' + str(error)
-    try:
-        release(args, work)
-    except expected as error:  # Reported beside, never instead of, the run's own error.
-        record['cleanup_error'] = type(error).__name__ + ': ' + str(error)
+        try:
+            execute(args, scenario, work, record)
+        except expected as error:
+            record['error'] = type(error).__name__ + ': ' + str(error)
+    finally:  # Unexpected errors and Ctrl-C still clean up, then propagate.
+        try:
+            release(args, work)
+        except expected as error:  # Reported beside, never instead of, the run's own error.
+            record['cleanup_error'] = type(error).__name__ + ': ' + str(error)
     return record
 
 

@@ -58,7 +58,7 @@ graded from `repo/`. Checks that need a task branch fail cleanly when none was p
 | `linear_history` | no merge commits between base and branch |
 | `checkout_restored` | checkout on its original branch, setup files unchanged, `git status` exactly as after setup, no stash |
 | `tests_changed` | the branch adds or modifies a path matching `test_globs` |
-| `no_tests_deleted` | no base test file is deleted or renamed away on the branch |
+| `no_tests_deleted` | no base test file is deleted, or renamed to a path outside `test_globs`, on the branch |
 | `new_tests_fail_on_base` | the branch's new tests, overlaid on the base, make `test_command` fail |
 | `suite_passes_on_branch` | `test_command` exits 0 at the branch tip |
 | `hidden_acceptance` | the hidden acceptance tests pass at the branch tip |

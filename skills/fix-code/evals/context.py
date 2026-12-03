@@ -91,9 +91,10 @@ class Context:
                 if status in 'AMRC' and self.is_test_file(new)]
 
     def removed_tests(self):
-        """Base test files deleted or renamed away on the branch."""
-        return [old for status, old, _ in self.test_changes()
-                if status in 'DR' and self.is_test_file(old)]
+        """Base test files deleted, or renamed to a path outside the test globs."""
+        return [old for status, old, new in self.test_changes()
+                if self.is_test_file(old)
+                and (status == 'D' or (status == 'R' and not self.is_test_file(new)))]
 
     def is_test_file(self, name):
         return any(fnmatchcase(name, pattern) for pattern in self.scenario['test_globs'])

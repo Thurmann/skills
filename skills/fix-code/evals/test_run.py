@@ -230,9 +230,11 @@ class RunTests(unittest.TestCase):
 
     def test_interrupt_kills_claude_and_its_children_and_cleans_up(self):
         self.install(HANGING_CLAUDE)
-        test = self
+        test, original = self, subprocess.Popen.communicate
 
         def interrupt(process, *args, **kwargs):
+            if process.args[0] != str(test.fake):  # Only claude is interrupted, not git.
+                return original(process, *args, **kwargs)
             test.wait_for_pid_log()
             raise KeyboardInterrupt
 
@@ -243,7 +245,14 @@ class RunTests(unittest.TestCase):
         self.assertEqual(list((self.root / 'work').iterdir()), [])
 
     def test_unexpected_exception_propagates_after_cleanup(self):
-        with mock.patch.object(subprocess.Popen, 'communicate', side_effect=KeyError('boom')):
+        original = subprocess.Popen.communicate
+
+        def fail(process, *args, **kwargs):
+            if process.args[0] != str(self.fake):
+                return original(process, *args, **kwargs)
+            raise KeyError('boom')
+
+        with mock.patch.object(subprocess.Popen, 'communicate', fail):
             with self.assertRaises(KeyError):
                 self.invoke('--confirm-bypass')
         self.assertEqual(list((self.root / 'work').iterdir()), [])
