@@ -55,7 +55,7 @@ Every task starts with a quick precheck that selects one mode. Read [precheck an
 
 - **Simple** (speed, lowest token use): one agent does the whole task in one pass. No architect, no reviewer. Examples: change a web element's color, fix a simple logic error, add a small feature.
 - **Medium** (balanced): the coordinator plans briefly and cheap implementer subagents do subtasks; a reviewer runs only if the actual change outgrew the precheck's prediction. Examples: a new feature, refactoring several files, a difficult logic change.
-- **Advanced** (correctness): architect plan before edits, separate Tester and implementer subagents, per-agent progress files for resuming, and a mandatory independent architect-class review. Examples: new repositories or projects, whole-repository refactors, new architecture or data models, multiple high-risk flags.
+- **Advanced** (correctness): architect plan before edits, separate Tester and implementer subagents, per-agent progress files for resuming, and a mandatory independent architect-class review. Examples: new repositories or projects (a tiny one is Medium), whole-repository refactors, new architecture or data models, multiple high-risk flags.
 
 A human can force a mode with `mode=simple|medium|advanced` or equivalent plain language. Escalate to a higher mode when the reference's triggers appear; never downgrade without an explicit human instruction. The Git rules apply in every mode.
 

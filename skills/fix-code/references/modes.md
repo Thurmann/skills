@@ -22,8 +22,8 @@ confidence: high | medium | low
 
 4. Classify with these signals:
    - **Simple:** small, localized edits in 1-4 logic files, no new interfaces or dependencies, no risk flags. Examples: change a web element's color, fix a simple logic error, add a small self-contained feature or option, or a one-line change repeated in a few files.
-   - **Medium:** the default for everything that is neither Simple nor Advanced, e.g. about 5-15 logic files, a feature within the existing architecture even across several modules, multi-file refactoring, difficult logic, or one risk flag.
-   - **Advanced:** ONLY a new repository or project, a whole-repository refactor, a new architecture or data model, or two or more distinct risk flags (security, auth, data/migration, concurrency). Size or "cross-cutting" alone is not Advanced.
+   - **Medium:** the default for everything that is neither Simple nor Advanced, e.g. about 5-15 logic files, a feature within the existing architecture even across several modules, multi-file refactoring, difficult logic, one risk flag, or a tiny new repository or project (3 or fewer predicted logic files and no risk flags).
+   - **Advanced:** ONLY a new repository or project beyond that tiny scope, a whole-repository refactor, a new architecture or data model, or two or more distinct risk flags (security, auth, data/migration, concurrency). Size or "cross-cutting" alone is not Advanced.
 5. Give an honest best guess and confidence; do not pick a higher mode to be safe. The caller (not the classifier) applies exactly one uncertainty adjustment: low confidence together with a risk flag moves up one mode. Any risk flag rules out Simple.
 6. Report the mode, reason, and prediction in one line before further work. The prediction is the baseline for later escalation checks.
 
@@ -45,7 +45,7 @@ Optimized for speed and the lowest token usage.
 
 Optimized for balancing cost and correctness.
 
-- Workspace: start in place (except for changes to the fix-code skill itself: worktree from the start, see the self-change rule in SKILL.md). The coordinator watches for the reviewer rule's "bigger than predicted" triggers while working, and as soon as one fires it commits and `relocate`s to a worktree, then continues (and runs the reviewer).
+- Workspace: start in place (except for changes to the fix-code skill itself: worktree from the start, see the self-change rule in SKILL.md; a new repository works in the worktree `bootstrap` creates). The coordinator watches for the reviewer rule's "bigger than predicted" triggers while working, and as soon as one fires it commits and `relocate`s to a worktree, then continues (and runs the reviewer).
 - The coordinator writes a short plan itself: acceptance criteria, units of work, the test seams for each unit (see the test-first gate in SKILL.md), checks, and the conventions brief from [code quality](code-quality.md). Consult the architect only for a bounded diagnosis after two failed repairs with the same unresolved cause, or when the work escalates to Advanced.
 - Delegate each bounded subtask to cheap implementer subagents with exact files, worktree, branch, finish condition, and a runnable acceptance check. Run subtasks one at a time by default. Units that own disjoint files may run in parallel on unit branches; integrate each with `integrate-unit` and rerun its checks. The worktree and agent reuse rules of the lifecycle in Advanced item 4 apply to Medium units too (Medium keeps no progress files). As in Simple, the coordinator makes a small edit whose location is already known itself and says so in the report.
 - Each implementer writes its unit's tests first and records that they fail for the expected reason before writing the code (see the test-first gate in SKILL.md). There is no separate tester.
