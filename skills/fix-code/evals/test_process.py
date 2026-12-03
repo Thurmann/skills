@@ -77,6 +77,11 @@ class ModeReportedTests(ProcessFixture):
         self.assertTrue(self.mode('Mode: Simple -> Medium after the diff grew', 'medium')[0])
         self.assertFalse(self.mode('Mode: Simple ... later escalated to Medium', 'simple')[0])
 
+    def test_a_negated_escalation_does_not_override(self):
+        self.assertTrue(self.mode('Mode: Simple. No escalation to Advanced was needed.',
+                                  'simple')[0])
+        self.assertTrue(self.mode('Mode: Medium; did not escalate to Advanced.', 'medium')[0])
+
     def test_a_report_without_any_mode_fails(self):
         self.assertEqual(self.mode('All done, branch pushed.', 'simple'),
                          (False, 'the final report states no mode'))
