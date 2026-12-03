@@ -63,18 +63,33 @@ class SummarizeTests(unittest.TestCase):
         self.assertEqual(lines[3], '| simple-bug | skill | sonnet | - | 1 | 11/11 | 100% '
                                    '| 0.10 | 2.00 | 0 | 0 |')
 
-    def test_errored_run_without_cost_counts_but_adds_no_cost(self):
+    def test_errored_runs_are_counted_but_left_out_of_every_average(self):
+        usage_limit = record(1, total=10, cost=0.5, minutes=9.0, error='claude error: limit')
+        path = self.write('a.jsonl', [record(11), record(10, cost=0.2, minutes=4.0),
+                                      usage_limit])
+        lines = self.summary(path)
+        self.assertEqual(lines[2], '| simple-bug | skill | default | - | 3 (1 errored) | 10.5/11 '
+                                   '| 50% | 0.15 | 3.00 | 0 | 1 |')
+        self.assertEqual(lines[-1], 'Total: 3 runs, $0.80')
+
+    def test_an_errored_run_without_cost_adds_nothing(self):
         path = self.write('a.jsonl', [
             record(11), {'scenario': 'simple-bug', 'variant': 'skill', 'error': 'OSError: x'}])
         lines = self.summary(path)
-        self.assertEqual(lines[2], '| simple-bug | skill | default | - | 2 | 5.5/11 | 50% '
-                                   '| 0.10 | 2.00 | 0 | 1 |')
+        self.assertEqual(lines[2], '| simple-bug | skill | default | - | 2 (1 errored) | 11/11 '
+                                   '| 100% | 0.10 | 2.00 | 0 | 1 |')
         self.assertEqual(lines[-1], 'Total: 2 runs, $0.10')
 
-    def test_group_without_any_cost_shows_a_dash(self):
+    def test_a_group_of_only_errored_runs_shows_dashes(self):
         path = self.write('a.jsonl', [{'scenario': 's', 'variant': 'skill', 'error': 'x'}])
         self.assertEqual(self.summary(path)[2],
-                         '| s | skill | default | - | 1 | 0/0 | 0% | - | - | 0 | 1 |')
+                         '| s | skill | default | - | 1 (1 errored) | - | - | - | - | 0 | 1 |')
+
+    def test_a_budget_stop_is_a_scored_run_not_an_error(self):
+        stopped = record(2, subtype='error_max_budget_usd', is_error=True)
+        lines = self.summary(self.write('a.jsonl', [stopped]))
+        self.assertEqual(lines[2], '| simple-bug | skill | default | - | 1 | 2/11 | 0% '
+                                   '| 0.10 | 2.00 | 1 | 0 |')
 
     def test_directories_are_searched_recursively_for_jsonl(self):
         self.write('x/a.jsonl', [record(11)])
