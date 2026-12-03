@@ -87,6 +87,15 @@ class SubagentsMatchModeTests(ProcessFixture):
         self.assertTrue(self.check('simple', [])[0])
         self.assertTrue(self.check('simple', [('Implement the fix', 'haiku')])[0])
 
+    def test_a_spawn_repeated_in_the_transcript_counts_once(self):
+        # Real transcripts can log the same tool call in more than one entry.
+        repeated = dict(description='Implement the fix', tool_id='toolu_1')
+        self.assertTrue(self.check('simple', [repeated, repeated])[0])
+
+    def test_a_precheck_subagent_does_not_count(self):
+        spawns = [('Precheck: classify the request', 'haiku'), ('Implement the fix', 'haiku')]
+        self.assertTrue(self.check('simple', spawns)[0])
+
     def test_simple_rejects_two_subagents_a_tester_or_a_reviewer(self):
         two = [('Implement the fix', None), ('Implement more', None)]
         self.assertFalse(self.check('simple', two)[0])

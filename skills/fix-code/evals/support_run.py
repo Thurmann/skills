@@ -25,13 +25,15 @@ def write_claude_output(folder, result, session_id=SESSION):
     (Path(folder) / 'claude-output.json').write_text(json.dumps(data))
 
 
-def spawn_entry(description, model=None, tool='Agent', prompt='Do the work.'):
+def spawn_entry(description, model=None, tool='Agent', prompt='Do the work.', tool_id=None):
     arguments = {'description': description, 'prompt': prompt}
     if model:
         arguments['model'] = model
+    call = {'type': 'tool_use', 'name': tool, 'input': arguments}
+    if tool_id:
+        call['id'] = tool_id
     return {'type': 'assistant', 'message': {'content': [
-        {'type': 'text', 'text': 'Spawning.'},
-        {'type': 'tool_use', 'name': tool, 'input': arguments}]}}
+        {'type': 'text', 'text': 'Spawning.'}, call]}}
 
 
 def write_transcript(projects_root, spawns, session_id=SESSION, main_model=MAIN_MODEL):
