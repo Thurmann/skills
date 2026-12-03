@@ -15,7 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import grade  # noqa: E402
 import sandbox  # noqa: E402
 import scenarios  # noqa: E402
-from support import EVALS, REFERENCE, TASK_BRANCH, AgentClone, git, push_reference_outcome  # noqa: E402
+from support import (EVALS, REFERENCE, TASK_BRANCH, AgentClone, git,  # noqa: E402
+                     push_reference_outcome)
 
 NO_BYTECODE = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
 BRANCH = TASK_BRANCH

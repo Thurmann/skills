@@ -47,7 +47,9 @@ jobs:
       - run: python skills/fix-code/scripts/test_git_guard.py
       - run: python skills/fix-code/scripts/test_git_guard_units.py
       - run: python skills/fix-code/evals/test_sandbox.py
+      - run: python skills/fix-code/evals/test_checks.py
       - run: python skills/fix-code/evals/test_grade.py
+      - run: python skills/fix-code/evals/test_grade_policy.py
       - run: python skills/fix-code/evals/test_run.py
 
   install-skills:

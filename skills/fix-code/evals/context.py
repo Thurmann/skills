@@ -33,12 +33,26 @@ class Context:
             raise CheckFailed('remote has no main branch to use as the base')
         return main
 
+    def task_branch(self):
+        """The pushed branch holding the task's work; others may exist if the scenario allows."""
+        names = self.task_branches
+        needle = self.scenario.get('task_branch_contains')
+        if needle:
+            names = [name for name in names
+                     if needle in self.changed_paths('origin/' + name)]
+        if len(names) != 1:
+            raise CheckFailed('no task branch to inspect: ' + str(len(names))
+                              + ' candidate branches pushed'
+                              + (' touching ' + needle if needle else ''))
+        return names[0]
+
     def tip(self):
-        """The pushed task branch tip, as a ref inside the clone."""
-        if len(self.task_branches) != 1:
-            found = str(len(self.task_branches)) + ' task branches pushed'
-            raise CheckFailed('no task branch to inspect: ' + found)
-        return 'origin/' + self.task_branches[0]
+        """The task branch tip, as a ref inside the clone."""
+        return 'origin/' + self.task_branch()
+
+    def changed_paths(self, rev):
+        names = git(self.clone, 'diff', '--name-only', '-z', self.base(), rev)
+        return [name for name in names.split('\0') if name]
 
     def checkout(self, rev):
         """A detached temporary worktree of the clone at rev."""
@@ -53,11 +67,33 @@ class Context:
             raise CheckFailed('command timed out after ' + str(self.timeout) + 's')
         return code, output
 
-    def changed_test_files(self, diff_filter='AM'):
-        """Test files added or modified between the base and the task branch tip."""
-        names = git(self.clone, 'diff', '--name-only', '-z', '--diff-filter=' + diff_filter,
-                    self.base(), self.tip())
-        return [name for name in names.split('\0') if name and self.is_test_file(name)]
+    def test_changes(self):
+        """(status letter, old path, new path) for every change from base to the tip."""
+        tokens = git(self.clone, 'diff', '--name-status', '-M', '-z',
+                     self.base(), self.tip()).split('\0')
+        changes, index = [], 0
+        while index + 1 < len(tokens):
+            status = tokens[index][0]
+            width = 2 if status in 'RC' else 1
+            paths = tokens[index + 1:index + 1 + width]
+            changes.append((status, paths[0], paths[-1]))
+            index += 1 + width
+        return [change for change in changes
+                if self.is_test_file(change[1]) or self.is_test_file(change[2])]
+
+    def added_or_modified_tests(self):
+        return [new for status, _, new in self.test_changes()
+                if status in 'AM' and self.is_test_file(new)]
+
+    def new_test_paths(self):
+        """Test files that exist on the branch as new content: added, modified, or renamed to."""
+        return [new for status, _, new in self.test_changes()
+                if status in 'AMRC' and self.is_test_file(new)]
+
+    def removed_tests(self):
+        """Base test files deleted or renamed away on the branch."""
+        return [old for status, old, _ in self.test_changes()
+                if status in 'DR' and self.is_test_file(old)]
 
     def is_test_file(self, name):
         return any(fnmatchcase(name, pattern) for pattern in self.scenario['test_globs'])
@@ -65,4 +101,3 @@ class Context:
 
 def output_tail(output, limit=300):
     return output.strip()[-limit:]
-

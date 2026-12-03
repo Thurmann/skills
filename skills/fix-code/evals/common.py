@@ -18,14 +18,14 @@ def git_env():
     return env
 
 
-def git(repo, *args, env=None, optional=False):
+def git(repo, *args, env=None, optional=False, strip=True):
     result = subprocess.run(['git', '-C', str(repo), *args], env=env or git_env(), text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if result.returncode:
         if optional:
             return None
         raise EvalError('git ' + ' '.join(args[:2]) + ' failed: ' + result.stderr.strip())
-    return result.stdout.strip()
+    return result.stdout.strip() if strip else result.stdout
 
 
 def run_command(argv, cwd, timeout):

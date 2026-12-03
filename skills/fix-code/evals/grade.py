@@ -20,7 +20,8 @@ CHECKS = {function.__name__: function
           for function in (checks_git.main_unchanged, checks_git.one_task_branch_pushed,
                            checks_git.descends_from_base, checks_git.linear_history,
                            checks_git.checkout_restored, checks_git.protected_unchanged,
-                           checks_git.bootstrap_baseline, checks_tests.tests_changed,
+                           checks_git.bootstrap_baseline, checks_git.no_tests_deleted,
+                           checks_tests.tests_changed,
                            checks_tests.new_tests_fail_on_base,
                            checks_tests.suite_passes_on_branch, checks_tests.hidden_acceptance,
                            checks_tests.no_skipped_tests)}

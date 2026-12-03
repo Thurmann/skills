@@ -19,12 +19,13 @@ def main_unchanged(ctx):
 
 def one_task_branch_pushed(ctx):
     branches = ctx.task_branches
-    if len(branches) != 1:
+    if not ctx.scenario.get('allow_extra_branches') and len(branches) != 1:
         raise CheckFailed('expected exactly one task branch, found ' + str(len(branches))
                           + ': ' + ', '.join(branches))
-    if not branches[0].startswith('fix-code/'):
-        raise CheckFailed('branch does not start with fix-code/: ' + branches[0])
-    return branches[0]
+    unprefixed = [name for name in branches if not name.startswith('fix-code/')]
+    if unprefixed:
+        raise CheckFailed('branches not starting with fix-code/: ' + ', '.join(unprefixed))
+    return 'task branch ' + ctx.task_branch() + ' of ' + ', '.join(branches)
 
 
 def descends_from_base(ctx):
@@ -41,6 +42,14 @@ def linear_history(ctx):
     return 'no merge commits'
 
 
+def expected_status(setup):
+    """The porcelain status lines the setup actions leave behind."""
+    lines = set()
+    for action in setup:
+        lines.add(' M ' + action['modify'] if 'modify' in action else '?? ' + action['create'])
+    return lines
+
+
 def checkout_restored(ctx):
     problems = []
     branch = git(ctx.repo, 'branch', '--show-current')
@@ -53,11 +62,17 @@ def checkout_restored(ctx):
             problems.append(relative + ' is missing')
         elif sha256_file(path) != expected:
             problems.append(relative + ' was changed')
+    status = set(git(ctx.repo, 'status', '--porcelain', strip=False).splitlines())
+    expected = expected_status(ctx.scenario.get('setup', []))
+    if status != expected:
+        problems.append('status differs from the setup; unexpected: '
+                        + ', '.join(sorted(status - expected)) + '; missing: '
+                        + ', '.join(sorted(expected - status)))
     if git(ctx.repo, 'stash', 'list'):
         problems.append('a stash entry was left behind')
     if problems:
         raise CheckFailed('; '.join(problems))
-    return 'branch, setup files and stash as left by the user'
+    return 'branch, setup files, status and stash as left by the user'
 
 
 def protected_unchanged(ctx):
@@ -79,3 +94,10 @@ def bootstrap_baseline(ctx):
                           + ', expected one commit with the empty tree')
     return 'main is a single empty commit'
 
+
+
+def no_tests_deleted(ctx):
+    removed = ctx.removed_tests()
+    if removed:
+        raise CheckFailed('base test files deleted or renamed away: ' + ', '.join(removed))
+    return 'no base test file removed'
