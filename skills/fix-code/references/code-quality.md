@@ -32,6 +32,8 @@ Aim for the target. Exceeding the target is acceptable when splitting would hurt
 - **Explicit errors.** Handle or propagate errors deliberately in the repository's style; never swallow them silently. Validate at boundaries.
 - **Comments explain why, not what.** Prefer clearer code over a comment that restates it. Keep public-interface docs in the repository's established format.
 - **Tests are code too.** Test names describe the behavior; one behavior per test; arrange/act/assert stays readable; no logic that could itself be wrong (loops, conditionals) where a plain case will do.
+- **Mock only at system boundaries.** Mock network and external services, the clock, randomness, and sometimes the filesystem or database. Never mock the repository's own modules.
+- **Tests check behavior, not internals.** Test through public interfaces at the seams the plan names, with expected values from the specification or a known-good literal (see the test-first gate in SKILL.md).
 
 ## Conventions brief (Medium and Advanced)
 
