@@ -8,6 +8,7 @@ from pathlib import Path
 import stat
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -28,9 +29,25 @@ log = {'argv': sys.argv[1:], 'cwd': os.getcwd()}
 if plugin:
     log['plugin_json'] = json.load(open(plugin + '/.claude-plugin/plugin.json'))
     log['skill_link'] = os.path.realpath(plugin + '/skills/fix-code')
+    log['skill_is_link'] = os.path.islink(plugin + '/skills/fix-code')
+    log['has_skill_md'] = os.path.isfile(plugin + '/skills/fix-code/SKILL.md')
 json.dump(log, open(os.environ['FAKE_CLAUDE_LOG'], 'w'))
 print(json.dumps({'total_cost_usd': 0.12, 'duration_ms': 3000, 'num_turns': 4,
                   'is_error': False, 'result': 'done'}))
+'''
+
+HANGING_CLAUDE = '''#!/usr/bin/env python3
+import os, subprocess, sys, time
+child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+open(os.environ['FAKE_CLAUDE_LOG'], 'w').write(str(child.pid))
+time.sleep(60)
+'''
+SABOTAGING_CLAUDE = '''#!/usr/bin/env python3
+import os
+os.remove(os.path.join(os.path.dirname(os.getcwd()), 'meta.json'))
+print('{}')
 '''
 
 
@@ -85,6 +102,12 @@ class RunTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def install(self, script):
+        self.fake.write_text(script)
+
+    def results_lines(self):
+        return [json.loads(line) for line in self.results.read_text().splitlines()]
+
     def invoke(self, *extra):
         out, err = io.StringIO(), io.StringIO()
         args = ['--scenario', 'simple-bug', '--claude-bin', str(self.fake), '--results',
@@ -117,7 +140,7 @@ class RunTests(unittest.TestCase):
         line = json.loads(self.results.read_text())
         self.assertEqual((line['scenario'], line['variant'], line['model']),
                          ('simple-bug', 'skill', 'haiku'))
-        self.assertEqual((line['cost_usd'], line['num_turns'], line['total']), (0.12, 4, 10))
+        self.assertEqual((line['cost_usd'], line['num_turns'], line['total']), (0.12, 4, 11))
         self.assertEqual(line['passed'], 2)
         self.assertIn('simple-bug', out)
         self.assertFalse(Path(log['cwd']).exists())
@@ -133,6 +156,63 @@ class RunTests(unittest.TestCase):
     def test_runs_option_repeats_the_scenario(self):
         self.invoke('--confirm-bypass', '--runs', '2')
         self.assertEqual(len(self.results.read_text().splitlines()), 2)
+
+    def test_copy_skill_copies_the_skill_into_the_plugin_instead_of_linking(self):
+        self.invoke('--confirm-bypass', '--copy-skill')
+        log = json.loads(self.log.read_text())
+        self.assertFalse(log['skill_is_link'])
+        self.assertTrue(log['has_skill_md'])
+
+    def test_default_links_the_skill_into_the_plugin(self):
+        self.invoke('--confirm-bypass')
+        self.assertTrue(json.loads(self.log.read_text())['skill_is_link'])
+
+    def test_missing_claude_binary_is_recorded_and_the_batch_continues(self):
+        code, out, _ = self.invoke('--confirm-bypass', '--runs', '2', '--claude-bin',
+                                   str(self.root / 'no-such-claude'))
+        self.assertEqual(code, 1)
+        lines = self.results_lines()
+        self.assertEqual(len(lines), 2)
+        self.assertIn('no-such-claude', lines[0]['error'])
+        self.assertEqual((lines[0]['passed'], lines[0]['total']), (0, 11))
+        self.assertIn('scenario', out)
+        self.assertEqual(list((self.root / 'work').iterdir()), [])
+
+    def test_cleanup_failure_keeps_the_original_error_and_still_removes_the_work_dir(self):
+        self.install(SABOTAGING_CLAUDE)
+        code, _, _ = self.invoke('--confirm-bypass')
+        self.assertEqual(code, 1)
+        line = self.results_lines()[0]
+        self.assertIn('meta.json', line['error'])
+        self.assertIn('not a sandbox', line['cleanup_error'])
+        self.assertEqual(list((self.root / 'work').iterdir()), [])
+
+    def test_timeout_kills_the_whole_process_group(self):
+        self.install(HANGING_CLAUDE)
+        self.invoke('--confirm-bypass', '--timeout-min', '0.03')
+        self.assertTrue(self.results_lines()[0]['timed_out'])
+        pid = int(self.log.read_text())
+        self.addCleanup(self.kill_quietly, pid)
+        for _ in range(40):
+            if not self.alive(pid):
+                break
+            time.sleep(0.05)
+        self.assertFalse(self.alive(pid))
+
+    @staticmethod
+    def alive(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+
+    @staticmethod
+    def kill_quietly(pid):
+        try:
+            os.kill(pid, 9)
+        except ProcessLookupError:
+            pass
 
 
 if __name__ == '__main__':
