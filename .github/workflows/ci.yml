@@ -51,6 +51,7 @@ jobs:
       - run: python skills/fix-code/evals/test_grade.py
       - run: python skills/fix-code/evals/test_grade_policy.py
       - run: python skills/fix-code/evals/test_run.py
+      - run: python skills/fix-code/evals/test_process.py
       - run: python skills/fix-code/evals/test_local.py
       - run: python skills/fix-code/evals/test_summarize.py
 
