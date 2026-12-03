@@ -108,6 +108,44 @@ graded from `repo/`. Checks that need a task branch fail cleanly when none was p
 | `protected_unchanged` | `protected` paths are identical at base and branch tip |
 | `no_skipped_tests` | added lines in new or changed test files hold no skip/xfail construct (`unittest.skip`, `skipTest`, `expectedFailure`, `pytest.mark.skip`, ...) |
 | `bootstrap_baseline` | remote main is exactly one commit with the empty tree |
+| `mode_reported` | the final report names the scenario's `expect_mode` (see below) |
+| `subagents_match_mode` | the subagents spawned fit the expected mode (see below) |
+| `advanced_artifacts` | Advanced only: `.fix-code-progress/plan.md` exists in a task worktree and the guard state lists at least 2 units |
+| `reviewer_strong` | Advanced only: the reviewer subagent's model is not haiku or sonnet |
+
+## Mode and process checks
+
+Git and test outcomes alone cannot tell whether the skill chose the right mode or followed it,
+so every scenario sets `expect_mode` (`simple`, `medium` or `advanced`) and the checks above read
+the run's own artifacts. `run.py` saves claude's JSON output as `claude-output.json` in the
+sandbox before grading, and finds the session transcript by globbing
+`~/.claude/projects/*/<session_id>.jsonl` (`--projects-root` overrides the folder; the slug is
+never recomputed). Subagent metadata is read from
+`~/.claude/projects/<slug>/<session_id>/subagents/*.meta.json`. A missing output file,
+session id or transcript makes the dependent checks fail with a clear detail; nothing crashes.
+
+- `mode_reported` looks for mode statements in the report (`result`): `Mode: Medium`,
+  `**Medium** mode`, `Precheck: Medium`, `escalated to Advanced`, case-insensitive. The last one
+  wins, so an escalation counts.
+- `subagents_match_mode` takes every subagent spawn (`Agent` or `Task` tool use in the
+  transcript, plus any only seen in the metadata) and classifies it by keywords: the first of
+  architect or plan, review, test, implement or build or code found in the description, else in the
+  start of the prompt. Simple allows at most one subagent and no tester or reviewer. Medium needs
+  an implementer and no tester. Advanced needs an architect, a tester, an implementer and a
+  reviewer, each a separate agent. The detail lists what was found.
+- `advanced_artifacts` finds the guard state in `<repo>/.git/fix-code/*.json`, then looks for
+  `.fix-code-progress/plan.md` in its `worktree`, in the folders under its `task_dir`, and in
+  `git worktree list`, and counts the state's `units`.
+- `reviewer_strong` takes the reviewer's model from the spawn (or the metadata); a reviewer
+  that names none inherits the main model seen in the transcript. Anything containing haiku or
+  sonnet fails.
+
+These are keyword heuristics: a vaguely named subagent classifies as `other`, a tester is
+recognised only by its description or prompt, and the checks cannot see work the coordinator did
+itself. Read the details before trusting a pass or a fail.
+
+A scenario may set `suggested_budget_usd` (new-project suggests 6). `local.py` warns, in the plan
+and before `--run`, when the per-run budget is below it; the default stays 2 USD.
 
 ## Add a scenario
 
@@ -116,9 +154,11 @@ graded from `repo/`. Checks that need a task branch fail cleanly when none was p
 2. Optionally add hidden acceptance tests as `hidden/<id>/test_hidden_*.py`. They must fail on
    the unfixed fixture and pass on a correct fix; `test_grade.py` checks the first part.
 3. Add an entry to `scenarios.json`: `id`, `prompt`, `fixture`, `test_command`, `test_globs`,
-   `checks`, and optionally `setup` (`{"modify": path, "append": text}` or
+   `checks`, `expect_mode` (include `mode_reported` and `subagents_match_mode` in `checks`, and
+   for `advanced` also `advanced_artifacts` and `reviewer_strong`), and optionally
+   `suggested_budget_usd`, `setup` (`{"modify": path, "append": text}` or
    `{"create": path, "text": text}`), `mode`, `hidden` (`dir`, `dest`, `command`) and `protected`. For scenarios where a compliant
    agent also fixes an unrelated defect on a separate branch, set `allow_extra_branches` and
    `task_branch_contains` (a path that identifies the task branch), and list the unrelated
    file under `protected` so fixing it on the task branch fails.
-4. Add a reference solution to `support.py` and a good-outcome test in `test_grade.py`.
+4. Add a reference solution to `support.py` or `support_refs.py` and a good-outcome test in `test_grade.py`.

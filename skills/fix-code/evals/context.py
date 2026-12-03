@@ -10,12 +10,15 @@ class CheckFailed(Exception):
 
 
 class Context:
-    def __init__(self, scenario, meta, scratch, evals_dir, timeout):
+    def __init__(self, scenario, meta, scratch, evals_dir, timeout, sandbox_dir=None,
+                 projects_root=None):
         self.scenario = scenario
         self.meta = meta
         self.scratch = Path(scratch)
         self.evals_dir = Path(evals_dir)
         self.timeout = timeout
+        self.sandbox_dir = Path(sandbox_dir) if sandbox_dir else Path(meta['repo']).parent
+        self.projects_root = Path(projects_root or Path.home() / '.claude' / 'projects')
         self.repo = Path(meta['repo'])
         self.remote = Path(meta['remote'])
         self.clone = self.scratch / 'clone'
