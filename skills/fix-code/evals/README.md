@@ -63,6 +63,11 @@ Each record also holds claude's result `subtype` and `is_error`; `error_max_budg
 the run was stopped by its budget cap, and `summarize.py` counts those in a `budget stops`
 column.
 
+A run where claude itself failed (`is_error`, a non-zero exit, output that is not JSON, or a
+timeout, but not a budget stop) is recorded with an `error` such as `claude error: You've hit your
+5-hour limit...`; its checks are kept for inspection, but `summarize.py` counts it under `errors`
+and leaves it out of every average, so a usage-limit failure never shows up as a low score.
+
 Summarize result files with `python3 skills/fix-code/evals/summarize.py PATH...` (a JSONL file
 or a directory searched recursively). It prints a Markdown table grouped by scenario, variant,
 model and implementer model: runs, mean checks passed, pass rate (runs with all checks
