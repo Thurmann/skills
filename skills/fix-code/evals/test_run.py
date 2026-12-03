@@ -34,7 +34,7 @@ if plugin:
     log['has_skill_md'] = os.path.isfile(plugin + '/skills/fix-code/SKILL.md')
 json.dump(log, open(os.environ['FAKE_CLAUDE_LOG'], 'w'))
 print(json.dumps({'total_cost_usd': 0.12, 'duration_ms': 3000, 'num_turns': 4,
-                  'is_error': False, 'result': 'done'}))
+                  'is_error': False, 'result': 'done', 'session_id': 'sess-123'}))
 '''
 
 HANGING_CLAUDE = '''#!/usr/bin/env python3
@@ -51,6 +51,9 @@ child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL)
 open(os.environ['FAKE_CLAUDE_LOG'], 'w').write(str(child.pid))
+print('{}')
+'''
+NO_SESSION_CLAUDE = '''#!/usr/bin/env python3
 print('{}')
 '''
 SABOTAGING_CLAUDE = '''#!/usr/bin/env python3
@@ -153,6 +156,20 @@ class RunTests(unittest.TestCase):
         self.assertEqual(line['passed'], 2)
         self.assertIn('simple-bug', out)
         self.assertFalse(Path(log['cwd']).exists())
+
+    def test_record_holds_claude_s_session_id(self):
+        self.invoke('--confirm-bypass')
+        self.assertEqual(self.results_lines()[0]['session_id'], 'sess-123')
+
+    def test_session_id_is_null_when_claude_reports_none(self):
+        self.install(NO_SESSION_CLAUDE)
+        self.invoke('--confirm-bypass')
+        self.assertIsNone(self.results_lines()[0]['session_id'])
+
+    def test_default_budget_is_two_dollars(self):
+        self.invoke('--confirm-bypass')
+        argv = json.loads(self.log.read_text())['argv']
+        self.assertEqual(argv[argv.index('--max-budget-usd') + 1], '2.0')
 
     def test_baseline_run_passes_no_plugin_and_keep_leaves_the_sandbox(self):
         code, _, _ = self.invoke('--confirm-bypass', '--variant', 'baseline', '--keep')
