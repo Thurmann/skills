@@ -185,6 +185,20 @@ class SubagentsMatchModeTests(ProcessFixture):
         self.assertFalse(passed)
         self.assertIn('the coordinator plans itself; found an architect subagent', detail)
 
+    def test_unprefixed_subagents_fail_in_medium_and_advanced(self):
+        passed, detail = self.check('advanced', ADVANCED + [('Plan the todo design', 'opus')])
+        self.assertFalse(passed)
+        self.assertIn('subagent without a role prefix: Plan the todo design', detail)
+        passed, detail = self.check('medium', [('Fix the inventory CLI', 'sonnet')])
+        self.assertFalse(passed)
+        self.assertIn('subagent without a role prefix: Fix the inventory CLI', detail)
+
+    def test_simple_is_lenient_about_prefixes_but_counts_the_subagent(self):
+        self.assertTrue(self.check('simple', [('Fix the inventory CLI', 'sonnet')])[0])
+        passed, detail = self.check('simple', [('Fix it', None), ('Fix more', None)])
+        self.assertFalse(passed)
+        self.assertIn('at most one subagent', detail)
+
     def test_advanced_names_each_missing_role(self):
         for index, role in enumerate(('tester', 'implementer', 'reviewer')):
             passed, detail = self.check('advanced', ADVANCED[:index] + ADVANCED[index + 1:])

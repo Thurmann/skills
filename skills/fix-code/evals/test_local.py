@@ -112,14 +112,19 @@ class LocalTests(unittest.TestCase):
                          'orders/discount.py say (10 or more), but order_total gives them no '
                          'discount.')
 
+    def test_the_default_model_is_opus_in_the_plan_and_the_command(self):
+        _, out, _ = self.invoke('--scenario', 'simple-bug')
+        self.assertIn('models: model=opus, implementer_model=default', out)
+        self.assertIn('--budget-usd 2.0 --model opus', out)
+
     def test_variant_both_plans_both_and_prints_two_commands(self):
         _, out, _ = self.invoke('--scenario', 'simple-bug', '--variant', 'both',
-                                '--model', 'opus', '--implementer-model', 'haiku')
+                                '--model', 'sonnet', '--implementer-model', 'haiku')
         self.assertIn('simple-bug / skill / run 1', out)
         self.assertIn('simple-bug / baseline / run 1', out)
         self.assertIn('(2 runs x $2.00)', out)
-        self.assertIn('models: model=opus, implementer_model=haiku', out)
-        self.assertIn('--variant skill --runs 1 --budget-usd 2.0 --model opus '
+        self.assertIn('models: model=sonnet, implementer_model=haiku', out)
+        self.assertIn('--variant skill --runs 1 --budget-usd 2.0 --model sonnet '
                       '--implementer-model haiku', out)
         self.assertIn('--variant baseline --runs 1', out)
 
