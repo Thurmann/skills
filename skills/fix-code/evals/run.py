@@ -22,7 +22,7 @@ import grade
 import prompts
 import sandbox
 import scenarios
-from common import EVALS, EvalError
+from common import EVALS, EvalError, budget_usd, minutes, run_count
 
 DEFAULT_SKILL_DIR = EVALS.parent
 PLUGIN_JSON = {'name': 'fixeval', 'version': '0.0.0', 'description': 'fix-code under evaluation'}
@@ -36,9 +36,9 @@ def parse_args(argv):
     parser.add_argument('--variant', choices=['skill', 'baseline'], default='skill')
     parser.add_argument('--model')
     parser.add_argument('--implementer-model')
-    parser.add_argument('--runs', type=int, default=1)
-    parser.add_argument('--budget-usd', type=float, default=2.0)
-    parser.add_argument('--timeout-min', type=float, default=30.0)
+    parser.add_argument('--runs', type=run_count, default=1)
+    parser.add_argument('--budget-usd', type=budget_usd, default=2.0)
+    parser.add_argument('--timeout-min', type=minutes, default=30.0)
     parser.add_argument('--keep', action='store_true', help='keep sandboxes for inspection')
     parser.add_argument('--results', type=Path)
     parser.add_argument('--skill-dir', type=Path, default=DEFAULT_SKILL_DIR)
@@ -121,7 +121,8 @@ def execute(args, scenario, work, record):
     record.update(minutes=round((time.monotonic() - started) / 60, 2), exit_code=exit_code,
                   timed_out=timed_out, cost_usd=output.get('total_cost_usd'),
                   duration_ms=output.get('duration_ms'), num_turns=output.get('num_turns'),
-                  is_error=output.get('is_error'), session_id=output.get('session_id'))
+                  is_error=output.get('is_error'), session_id=output.get('session_id'),
+                  subtype=output.get('subtype'))
     (sandbox_dir / 'claude-output.json').write_text(json.dumps(output) + '\n')
     graded = grade.grade(sandbox_dir, scenario, projects_root=args.projects_root)
     record.update(checks=graded['checks'], passed=graded['passed'], total=graded['total'])
@@ -145,7 +146,7 @@ def run_one(args, scenario, number):
                   scenario=scenario['id'], variant=args.variant, model=args.model,
                   implementer_model=args.implementer_model, run=number, checks=[], passed=0,
                   total=len(scenario['checks']), cost_usd=None, duration_ms=None,
-                  num_turns=None, is_error=None, session_id=None,
+                  num_turns=None, is_error=None, session_id=None, subtype=None,
                   exit_code=None, timed_out=False, minutes=0)
     expected = (EvalError, OSError, subprocess.SubprocessError, ValueError)
     work = Path(tempfile.mkdtemp(prefix='fixeval-', dir=args.work_dir)).resolve()

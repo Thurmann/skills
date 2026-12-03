@@ -5,8 +5,9 @@ import json
 from pathlib import Path
 import sys
 
+BUDGET_STOP = 'error_max_budget_usd'
 COLUMNS = ['scenario', 'variant', 'model', 'implementer_model', 'runs', 'checks', 'pass rate',
-           'cost USD', 'minutes', 'errors']
+           'cost USD', 'minutes', 'budget stops', 'errors']
 
 
 def result_files(paths):
@@ -64,6 +65,7 @@ def group_row(key, records):
     rate = 100 * sum(map(is_pass, records)) / len(records)
     return [*key, str(len(records)), '{:g}/{}'.format(round(checks, 1), total),
             '{:.0f}%'.format(rate), fmt(cost, '{:.2f}'), fmt(minutes, '{:.2f}'),
+            str(sum(record.get('subtype') == BUDGET_STOP for record in records)),
             str(sum('error' in record for record in records))]
 
 

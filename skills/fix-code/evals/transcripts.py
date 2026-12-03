@@ -4,10 +4,12 @@ from pathlib import Path
 import re
 
 SPAWN_TOOLS = ('Agent', 'Task')
-# The role keywords, most specific first; the one appearing earliest in the text wins.
-ROLES = {'precheck': r'precheck|classif', 'architect': r'architect|\bplan',
-         'reviewer': r'review', 'tester': r'test',
-         'implementer': r'implement|\bbuild|\bcod(e|ing)\b'}
+PREFIX = re.compile(r'^\s*(precheck|architect|tester|implementer|reviewer)\s*:', re.IGNORECASE)
+# Role nouns as whole words, tried in this order. Plain verbs ("review", "implement") and
+# substrings ("preview", "tests") are deliberately not roles.
+NOUNS = {'tester': r'\btesters?\b', 'reviewer': r'\breviewers?\b|\breview (the|of)\b',
+         'architect': r'\barchitect\b', 'implementer': r'\bimplementers?\b'}
+NOT_NESTED = 1
 
 
 def find_transcript(projects_root, session_id):
@@ -37,26 +39,32 @@ def content_items(entry):
 
 
 def spawns(entries):
-    """Subagent spawns (tool_use Agent/Task) as dicts with description, prompt and model."""
+    """Subagent spawns (tool_use Agent/Task), each once even if logged in several entries."""
     found, seen = [], set()
     for entry in entries:
         for item in content_items(entry):
             arguments = item.get('input')
-            if item.get('type') == 'tool_use' and item.get('name') in SPAWN_TOOLS \
-                    and isinstance(arguments, dict) and item.get('id', id(item)) not in seen:
-                # Real transcripts can log one tool call in several entries.
-                seen.add(item.get('id', id(item)))
+            if item.get('type') != 'tool_use' or item.get('name') not in SPAWN_TOOLS \
+                    or not isinstance(arguments, dict):
+                continue
+            key = item.get('id') or id(item)
+            if key not in seen:
+                seen.add(key)
                 found.append({'description': str(arguments.get('description') or ''),
                               'prompt': str(arguments.get('prompt') or ''),
-                              'model': arguments.get('model') or None})
+                              'model': arguments.get('model') or None,
+                              'subagent_type': arguments.get('subagent_type') or None,
+                              'tool_use_id': item.get('id')})
     return found
 
 
 def main_model(entries):
+    """The first real model id; placeholders such as <synthetic> are skipped."""
     for entry in entries:
         message = entry.get('message')
-        if isinstance(message, dict) and message.get('model'):
-            return message['model']
+        model = message.get('model') if isinstance(message, dict) else None
+        if isinstance(model, str) and model.startswith('claude-'):
+            return model
     return None
 
 
@@ -73,25 +81,46 @@ def read_metas(transcript, session_id):
     return metas
 
 
+def match_spawn(agents, meta):
+    """The spawn a metadata file describes: by tool_use id, else by description."""
+    by_id = [agent for agent in agents
+             if meta.get('toolUseId') and agent['tool_use_id'] == meta['toolUseId']]
+    by_text = [agent for agent in agents
+               if agent['description'] == str(meta.get('description') or '')]
+    return (by_id or by_text or [None])[0]
+
+
 def subagents(transcript, session_id):
     """Spawns from the transcript; metadata fills in models and adds agents it did not show."""
     agents = spawns(read_entries(transcript))
     for meta in read_metas(transcript, session_id):
-        description = str(meta.get('description') or '')
-        known = [agent for agent in agents if agent['description'] == description]
-        if not known:
-            agents.append({'description': description, 'prompt': '',
-                           'model': meta.get('model') or None})
-        elif not known[0]['model']:
-            known[0]['model'] = meta.get('model') or None
+        if (meta.get('spawnDepth') or NOT_NESTED) > NOT_NESTED:
+            continue  # Nested subagents belong to another agent's process, not the skill's.
+        known = match_spawn(agents, meta)
+        if known is None:
+            known = {'description': str(meta.get('description') or ''), 'prompt': '',
+                     'model': None, 'subagent_type': None,
+                     'tool_use_id': meta.get('toolUseId')}
+            agents.append(known)
+        known['model'] = known['model'] or meta.get('model') or None
+        known['agent_type'] = meta.get('agentType')
     return agents
 
 
+def noun_role(text):
+    text = re.sub(r'[-_]', ' ', text or '')
+    for role, pattern in NOUNS.items():
+        if re.search(pattern, text, re.IGNORECASE):
+            return role
+    return None
+
+
 def role_of(agent):
-    """The first role keyword in the description, else in the start of the prompt."""
-    for text in (agent['description'], agent['prompt'][:300]):
-        hits = {name: match.start() for name, pattern in ROLES.items()
-                if (match := re.search(pattern, text, re.IGNORECASE))}
-        if hits:
-            return min(hits, key=hits.get)
-    return 'other'
+    """The role prefix of the description, else the agent type, else a role noun in it."""
+    prefix = PREFIX.match(agent.get('description') or '')
+    if prefix:
+        return prefix.group(1).lower()
+    for kind in (agent.get('agent_type'), agent.get('subagent_type')):
+        if noun_role(kind):
+            return noun_role(kind)
+    return noun_role(agent.get('description')) or 'other'

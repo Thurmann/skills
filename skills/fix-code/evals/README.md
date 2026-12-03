@@ -37,7 +37,8 @@ python3 skills/fix-code/evals/local.py --model opus --implementer-model haiku --
 
 Options: `--scenario ID` (repeatable) and `--scenarios a,b` (default all; unknown ids exit 2 and
 list the valid ones), `--variant skill|baseline|both`, `--model`, `--implementer-model`,
-`--runs N`, `--budget-usd X` (default 2), `--timeout-min`, `--keep`, `--copy-skill`.
+`--runs N` (1 to 10), `--budget-usd X` (above 0, at most 50, finite; default 2),
+`--timeout-min`, `--keep`, `--copy-skill`. `run.py` applies the same caps.
 `local.py --matrix` prints the GitHub Actions matrix JSON for the selection (used by the
 workflow).
 
@@ -58,6 +59,10 @@ Each record holds claude's `session_id` (when it reported one), so you can find 
 behind a score: it lives under `~/.claude/projects/<sandbox-path-slug>/`, where the slug is
 the sandbox path with non-alphanumeric characters replaced by `-`.
 
+Each record also holds claude's result `subtype` and `is_error`; `error_max_budget_usd` means
+the run was stopped by its budget cap, and `summarize.py` counts those in a `budget stops`
+column.
+
 Summarize result files with `python3 skills/fix-code/evals/summarize.py PATH...` (a JSONL file
 or a directory searched recursively). It prints a Markdown table grouped by scenario, variant,
 model and implementer model: runs, mean checks passed, pass rate (runs with all checks
@@ -69,10 +74,17 @@ passed), mean cost and minutes, and errors, then the total runs and cost.
 2. Open Actions, choose "fix-code evals", then Run workflow.
 
 Inputs: `scenarios` (comma-separated ids or `all`), `variant` (skill, baseline or both),
-`model`, `implementer_model`, `runs`, `budget_usd` (per run, default 2) and
-`claude_code_version` (default `latest`). One job runs per scenario and variant, at most 5 at a
-time. The results appear in the run summary (the `summarize.py` table) and as `eval-*`
-artifacts holding the JSONL files.
+`model`, `implementer_model`, `runs` (1 to 10), `budget_usd` (per run, above 0 and at most 50,
+default 2), `timeout_min` (per run, 5 to 55, default 40) and `claude_code_version` (`latest` or
+a release such as `1.2.3`, checked before anything is installed). The plan job validates every
+input first, writes the worst-case total spend to the run summary, and adds a warning for each
+scenario whose `suggested_budget_usd` is above the budget.
+
+There is one job per scenario, variant and run (`--runs 1` each, at most 5 in parallel, 60
+minute job limit), so a job never runs several runs back to back. The matrix is far below
+GitHub's 256-entry limit (at most 6 scenarios x 2 variants x 10 runs). The results appear in the
+run summary (the `summarize.py` table) and as `eval-<scenario>-<variant>-<run>` artifacts holding
+the JSONL files.
 
 The workflow only runs when started by hand; it never runs on push or pull request. The
 checkout has no persisted credentials, so the agent, which runs with bypassed permissions,
@@ -124,25 +136,36 @@ never recomputed). Subagent metadata is read from
 `~/.claude/projects/<slug>/<session_id>/subagents/*.meta.json`. A missing output file,
 session id or transcript makes the dependent checks fail with a clear detail; nothing crashes.
 
-- `mode_reported` looks for mode statements in the report (`result`): `Mode: Medium`,
-  `**Medium** mode`, `Precheck: Medium`, `escalated to Advanced`, case-insensitive. The last one
-  wins, so an escalation counts.
+- `mode_reported` reads the mode statement in the report (`result`). An escalation phrase
+  ("escalated ... to Advanced", `-> Medium`) overrides everything and the last one wins;
+  otherwise the first labelled statement counts (`Mode: Medium`, `**Mode:** **Medium**`,
+  `Precheck (note): Medium`), then the first "X mode". Later mentions such as "(Simple mode was
+  ruled out)" are ignored. Matching is case-insensitive.
 - `subagents_match_mode` takes every subagent spawn (`Agent` or `Task` tool use in the
-  transcript, plus any only seen in the metadata) and classifies it by keywords: the first of
-  architect or plan, review, test, implement or build or code found in the description, else in the
-  start of the prompt. Simple allows at most one subagent and no tester or reviewer. Medium needs
-  an implementer and no tester. Advanced needs an architect, a tester, an implementer and a
-  reviewer, each a separate agent. The detail lists what was found.
+  transcript, each tool_use id once, plus any only seen in the metadata; metadata with
+  `spawnDepth` above 1 is nested and ignored) and classifies it. Order: (1) the description's
+  role prefix `precheck:`, `architect:`, `tester:`, `implementer:` or `reviewer:`; (2) the
+  metadata `agentType` or the spawn's `subagent_type` when it names a role; (3) a whole-word
+  role noun in the description (`tester`, `reviewer` or "review the/of", `architect`,
+  `implementer`); otherwise `other`. The prompt is never used, and plain verbs or substrings
+  ("Make the store tests pass", "Fix review findings", "Preview formats module") are not roles.
+  A `precheck` subagent never counts. Simple allows at most one subagent and no tester or
+  reviewer. Medium allows zero subagents (the coordinator may edit itself) and any implementers
+  or a reviewer, but no tester and no architect unless its description says it diagnoses a
+  failure. Advanced needs an architect, a tester, an implementer and a reviewer, each a separate
+  agent. The detail lists what was found.
 - `advanced_artifacts` finds the guard state in `<repo>/.git/fix-code/*.json`, then looks for
   `.fix-code-progress/plan.md` in its `worktree`, in the folders under its `task_dir`, and in
   `git worktree list`, and counts the state's `units`.
-- `reviewer_strong` takes the reviewer's model from the spawn (or the metadata); a reviewer
-  that names none inherits the main model seen in the transcript. Anything containing haiku or
-  sonnet fails.
+- `reviewer_strong` checks every reviewer. A model comes from the spawn's `model`, matched
+  metadata (by `toolUseId`, else by description), or, for a general-purpose reviewer naming none,
+  the main model (the first `claude-*` model in the transcript; `<synthetic>` is skipped). A
+  reviewer of another agent type with no model anywhere is unknown, which fails. Anything
+  containing haiku or sonnet fails.
 
-These are keyword heuristics: a vaguely named subagent classifies as `other`, a tester is
-recognised only by its description or prompt, and the checks cannot see work the coordinator did
-itself. Read the details before trusting a pass or a fail.
+These are heuristics: a subagent whose description has no role prefix or role noun classifies
+as `other`, and the checks cannot see work the coordinator did itself. Read the details before
+trusting a pass or a fail.
 
 A scenario may set `suggested_budget_usd` (new-project suggests 6). `local.py` warns, in the plan
 and before `--run`, when the per-run budget is below it; the default stays 2 USD.
