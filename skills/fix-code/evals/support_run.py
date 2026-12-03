@@ -11,8 +11,7 @@ STATEMENTS = {'simple': 'Mode: Simple (precheck: one small file).',
 GOOD_SPAWNS = {
     'simple': [],
     'medium': [('implementer: stock commands', 'sonnet')],
-    'advanced': [('architect: plan the todo CLI', 'opus'),
-                 ('tester: write failing tests', 'sonnet'),
+    'advanced': [('tester: write failing tests', 'sonnet'),
                  ('implementer: build the store', 'sonnet'),
                  ('reviewer: inspect the diff', 'opus')],
 }

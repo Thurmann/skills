@@ -28,7 +28,7 @@ CHECKS = {function.__name__: function
                            checks_tests.no_skipped_tests, checks_process.mode_reported,
                            checks_process.subagents_match_mode,
                            checks_process.advanced_artifacts,
-                           checks_process.reviewer_strong)}
+                           checks_process.reviewer_strong, checks_process.coordinator_strong)}
 
 
 def run_check(name, ctx):

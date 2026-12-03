@@ -167,26 +167,31 @@ class SubagentsMatchModeTests(ProcessFixture):
         self.assertFalse(passed)
         self.assertIn('medium allows no tester subagent', detail)
 
-    def test_medium_allows_an_architect_consulted_for_diagnosis(self):
-        # The skill never fixes the wording of a diagnosis brief, so any architect passes.
-        spawns = [('architect: why does the json format test keep failing', 'opus')]
-        self.assertTrue(self.check('medium', spawns)[0])
+    def test_medium_fails_with_an_architect_subagent(self):
+        passed, detail = self.check('medium', [('architect: plan the feature', 'opus')])
+        self.assertFalse(passed)
+        self.assertIn('the coordinator plans itself; found an architect subagent', detail)
 
-    def test_advanced_with_all_four_roles_passes(self):
+    def test_advanced_with_tester_implementer_and_reviewer_passes_without_an_architect(self):
         passed, detail = self.check('advanced', ADVANCED)
         self.assertTrue(passed)
-        self.assertEqual(detail, 'found: architect (architect: plan the todo CLI); tester '
-                                 '(tester: write failing tests); implementer (implementer: '
-                                 'build the store); reviewer (reviewer: inspect the diff)')
+        self.assertEqual(detail, 'found: tester (tester: write failing tests); implementer '
+                                 '(implementer: build the store); reviewer (reviewer: inspect '
+                                 'the diff)')
 
-    def test_advanced_without_an_architect_fails_naming_the_gap(self):
-        passed, detail = self.check('advanced', ADVANCED[1:])
+    def test_advanced_fails_with_an_extra_architect_subagent(self):
+        passed, detail = self.check('advanced', [('architect: plan the todo CLI', 'opus')]
+                                    + ADVANCED)
         self.assertFalse(passed)
-        self.assertIn('missing architect', detail)
+        self.assertIn('the coordinator plans itself; found an architect subagent', detail)
+
+    def test_advanced_names_each_missing_role(self):
+        for index, role in enumerate(('tester', 'implementer', 'reviewer')):
+            passed, detail = self.check('advanced', ADVANCED[:index] + ADVANCED[index + 1:])
+            self.assertEqual((passed, 'advanced is missing ' + role in detail), (False, True))
 
     def test_advanced_with_one_agent_as_tester_and_implementer_fails(self):
-        spawns = [ADVANCED[0], ('The implementer writes the tests and the code', 'sonnet'),
-                  ADVANCED[3]]
+        spawns = [('The implementer writes the tests and the code', 'sonnet'), ADVANCED[2]]
         passed, detail = self.check('advanced', spawns)
         self.assertFalse(passed)
         self.assertIn('missing tester', detail)
@@ -270,6 +275,31 @@ class AdvancedArtifactsTests(ProcessFixture):
                          (True, 'plan.md present; 2 units in the guard state'))
 
 
+class CoordinatorStrongTests(ProcessFixture):
+    def check(self, main_model, mode='advanced'):
+        run_files.write_claude_output(self.folder, 'Mode: ' + mode)
+        self.agents([], main_model=main_model)
+        return self.grade('coordinator_strong', mode)
+
+    def test_an_opus_coordinator_passes_and_the_detail_names_it(self):
+        for mode in ('medium', 'advanced'):
+            self.assertEqual(self.check('claude-opus-4-5', mode),
+                             (True, 'coordinator model: claude-opus-4-5'))
+
+    def test_sonnet_and_haiku_coordinators_fail(self):
+        for model in ('claude-sonnet-4-5', 'claude-haiku-4-5'):
+            self.assertEqual(self.check(model),
+                             (False, 'coordinator model ' + model + ' is not a strong model'))
+
+    def test_a_transcript_with_no_real_model_is_unknown(self):
+        self.assertEqual(self.check('<synthetic>'),
+                         (False, 'coordinator model unknown: no claude-* model in the transcript'))
+
+    def test_missing_transcript_fails_clearly(self):
+        run_files.write_claude_output(self.folder, 'Mode: advanced')
+        self.assertIn('no transcript', self.grade('coordinator_strong', 'advanced')[1])
+
+
 class ReviewerStrongTests(ProcessFixture):
     REVIEW = 'reviewer: inspect the diff'
 
@@ -283,7 +313,7 @@ class ReviewerStrongTests(ProcessFixture):
 
     def test_sonnet_and_haiku_reviewers_fail(self):
         for model in ('sonnet', 'claude-haiku-4-5'):
-            weak = ADVANCED[:3] + [(self.REVIEW, model)]
+            weak = ADVANCED[:2] + [(self.REVIEW, model)]
             self.assertEqual(self.check(weak),
                              (False, 'reviewer model ' + model + ' is not a strong model'))
 
@@ -295,7 +325,7 @@ class ReviewerStrongTests(ProcessFixture):
                          (True, 'reviewer model: opus, opus'))
 
     def test_inherited_model_is_the_main_model_and_synthetic_ones_are_skipped(self):
-        inherited = ADVANCED[:3] + [(self.REVIEW, None)]
+        inherited = ADVANCED[:2] + [(self.REVIEW, None)]
         self.assertEqual(self.check(inherited),
                          (True, 'reviewer model: inherited claude-opus-4-5'))
         passed, detail = self.check(inherited, main_model='claude-sonnet-4-5')
@@ -303,7 +333,7 @@ class ReviewerStrongTests(ProcessFixture):
                                                    'claude-sonnet-4-5 is not a strong model'))
 
     def test_metadata_matches_by_tool_use_id_before_description(self):
-        spawns = ADVANCED[:3] + [dict(description=self.REVIEW, tool_id='toolu_r')]
+        spawns = ADVANCED[:2] + [dict(description=self.REVIEW, tool_id='toolu_r')]
         run_files.write_meta(self.projects, [
             {'description': 'something else', 'toolUseId': 'toolu_r', 'model': 'haiku'}])
         self.assertEqual(self.check(spawns),
@@ -311,24 +341,24 @@ class ReviewerStrongTests(ProcessFixture):
 
     def test_metadata_matches_by_description_without_an_id(self):
         run_files.write_meta(self.projects, [{'description': self.REVIEW, 'model': 'sonnet'}])
-        passed, _ = self.check(ADVANCED[:3] + [(self.REVIEW, None)])
+        passed, _ = self.check(ADVANCED[:2] + [(self.REVIEW, None)])
         self.assertFalse(passed)
 
     def test_a_nested_metadata_model_is_ignored(self):
         run_files.write_meta(self.projects, [{'description': self.REVIEW, 'model': 'haiku',
                                               'spawnDepth': 2}])
-        self.assertTrue(self.check(ADVANCED[:3] + [(self.REVIEW, None)])[0])
+        self.assertTrue(self.check(ADVANCED[:2] + [(self.REVIEW, None)])[0])
 
     def test_a_special_agent_type_without_any_model_is_unknown_and_fails(self):
         spawn = dict(description=self.REVIEW, subagent_type='code-reviewer')
-        passed, detail = self.check(ADVANCED[:3] + [spawn])
+        passed, detail = self.check(ADVANCED[:2] + [spawn])
         self.assertEqual((passed, detail), (False, 'reviewer model unknown: agent type '
                                                    'code-reviewer names no model'))
         general = dict(description=self.REVIEW, subagent_type='general-purpose')
-        self.assertTrue(self.check(ADVANCED[:3] + [general])[0])
+        self.assertTrue(self.check(ADVANCED[:2] + [general])[0])
 
     def test_no_reviewer_fails(self):
-        self.assertEqual(self.check(ADVANCED[:3]), (False, 'no reviewer subagent found'))
+        self.assertEqual(self.check(ADVANCED[:2]), (False, 'no reviewer subagent found'))
 
     def test_missing_transcript_fails_clearly(self):
         run_files.write_claude_output(self.folder, 'Mode: advanced')
