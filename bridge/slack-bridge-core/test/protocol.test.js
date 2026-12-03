@@ -163,3 +163,11 @@ test('unknown or invalid options without run or followup throw', () => {
   assert.throws(() => parseCommand('<@U123ABC> mode=expert | Change X', BOT), /mode must be simple, medium, or advanced/);
   assert.throws(() => parseCommand('<@U123ABC> mode=simple mode=medium | Change X', BOT), /Duplicate option: mode/);
 });
+
+test('coordinator_model is an alias of architect_model; unknown arguments still fail', () => {
+  assert.deepEqual(parseCommand('<@U123ABC> run coordinator_model=opus -- do it', BOT), {
+    command: 'run', models: { architect: 'opus' }, request: 'do it',
+  });
+  assert.throws(() => parseCommand('<@U123ABC> run coordinators_model=opus -- do it', BOT), /Unknown argument: coordinators_model=opus/);
+  assert.throws(() => parseCommand('<@U123ABC> run coordinator_model=a architect_model=b -- do it', BOT), /Duplicate option/);
+});
