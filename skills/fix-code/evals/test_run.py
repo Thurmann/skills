@@ -237,10 +237,12 @@ class RunTests(unittest.TestCase):
         self.invoke('--confirm-bypass')
         self.assertEqual(self.results_lines()[0]['error'], 'claude produced no JSON output')
 
-    def test_a_non_zero_exit_is_an_errored_run_even_with_good_json(self):
+    def test_a_non_zero_exit_with_valid_non_error_json_is_scored(self):
         self.install(EXIT_ONE_CLAUDE)
-        self.invoke('--confirm-bypass')
-        self.assertEqual(self.results_lines()[0]['error'], 'claude exited 1')
+        code, _, _ = self.invoke('--confirm-bypass')
+        line = self.results_lines()[0]
+        self.assertNotIn('error', line)
+        self.assertEqual((code, line['exit_code'], len(line['checks'])), (0, 1, 13))
 
     def test_a_budget_stop_is_scored_not_an_error(self):
         self.install(BUDGET_STOP_CLAUDE)
@@ -250,11 +252,22 @@ class RunTests(unittest.TestCase):
         self.assertEqual((code, line['subtype'], line['cost_usd']),
                          (0, 'error_max_budget_usd', 2.01))
 
-    def test_a_timeout_is_an_errored_run(self):
+    def test_a_timeout_is_a_scored_failed_run_not_an_error(self):
         self.install(HANGING_CLAUDE)
-        self.invoke('--confirm-bypass', '--timeout-min', '0.03')
+        code, _, _ = self.invoke('--confirm-bypass', '--timeout-min', '0.03')
         self.addCleanup(self.kill_quietly, int(self.log.read_text()))
-        self.assertEqual(self.results_lines()[0]['error'], 'claude timed out')
+        line = self.results_lines()[0]
+        self.assertNotIn('error', line)
+        self.assertEqual((code, line['timed_out'], len(line['checks'])), (0, True, 13))
+
+    def test_the_default_model_is_opus_and_an_explicit_model_wins(self):
+        self.invoke('--confirm-bypass')
+        argv = json.loads(self.log.read_text())['argv']
+        self.assertEqual(argv[argv.index('--model') + 1], 'opus')
+        self.assertEqual(self.results_lines()[0]['model'], 'opus')
+        self.invoke('--confirm-bypass', '--model', 'sonnet')
+        argv = json.loads(self.log.read_text())['argv']
+        self.assertEqual(argv[argv.index('--model') + 1], 'sonnet')
 
     def test_claude_output_is_saved_in_the_sandbox_for_grading(self):
         self.invoke('--confirm-bypass', '--keep')
