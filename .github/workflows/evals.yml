@@ -14,9 +14,9 @@ on:
         options: [skill, baseline, both]
         default: skill
       model:
-        description: Model for claude (empty for the default)
+        description: Coordinator model; it should be architect-class (empty means opus)
         type: string
-        default: ''
+        default: opus
       implementer_model:
         description: Implementer model for the skill (empty for the default)
         type: string
@@ -66,6 +66,7 @@ jobs:
           BUDGET_USD: ${{ inputs.budget_usd }}
           TIMEOUT_MIN: ${{ inputs.timeout_min }}
           CLAUDE_CODE_VERSION: ${{ inputs.claude_code_version }}
+          MODEL: ${{ inputs.model }}
         # Validates every input before anything is installed or spent.
         run: |
           notes=$(mktemp)
@@ -81,6 +82,12 @@ jobs:
           grep '^Warning: ' "$notes" | while IFS= read -r line; do
             echo "::warning::${line#Warning: }"
           done || true
+          lower=$(printf '%s' "$MODEL" | tr '[:upper:]' '[:lower:]')
+          case "$lower" in
+            *haiku*|*sonnet*)
+              echo "::warning::The coordinator model is not architect-class; coordinator_strong will fail."
+              ;;
+          esac
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   eval:

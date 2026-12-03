@@ -7,7 +7,7 @@ import sys
 
 BUDGET_STOP = 'error_max_budget_usd'
 COLUMNS = ['scenario', 'variant', 'model', 'implementer_model', 'runs', 'checks', 'pass rate',
-           'cost USD', 'minutes', 'budget stops', 'errors']
+           'cost USD', 'minutes', 'budget stops', 'timeouts', 'errors']
 
 
 def result_files(paths):
@@ -71,7 +71,7 @@ def group_row(key, records):
     return [*key, runs, checks or '-', fmt(rate, '{:.0f}%'), fmt(mean(costs), '{:.2f}'),
             fmt(mean([r['minutes'] for r in scored if 'minutes' in r]), '{:.2f}'),
             str(sum(record.get('subtype') == BUDGET_STOP for record in records)),
-            str(errored)]
+            str(sum(bool(record.get('timed_out')) for record in records)), str(errored)]
 
 
 def render(records):
