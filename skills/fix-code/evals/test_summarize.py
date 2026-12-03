@@ -84,6 +84,22 @@ class SummarizeTests(unittest.TestCase):
         self.assertEqual(lines[2], '| simple-bug | skill | default | - | 2 | 11/11 | 100% '
                                    '| 0.10 | 2.00 | 0 |')
 
+    def test_missing_path_prints_no_results_and_exits_0(self):
+        self.assertEqual(self.summary(self.root / 'nonexistent'), ['No eval results found.'])
+
+    def test_empty_directory_prints_no_results(self):
+        self.assertEqual(self.summary(self.root), ['No eval results found.'])
+
+    def test_malformed_line_is_skipped_with_a_warning(self):
+        path = self.root / 'bad.jsonl'
+        path.write_text(json.dumps(record(11)) + '\n{oops\n')
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            lines = self.summary(path)
+        self.assertEqual(lines[-1], 'Total: 1 runs, $0.10')
+        self.assertEqual(err.getvalue(), 'warning: skipping invalid JSON at ' + str(path)
+                         + ':2\n')
+
 
 if __name__ == '__main__':
     unittest.main()
