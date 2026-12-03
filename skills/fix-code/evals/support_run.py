@@ -10,11 +10,11 @@ STATEMENTS = {'simple': 'Mode: Simple (precheck: one small file).',
               'advanced': 'Mode: Advanced (precheck: new project with a data model).'}
 GOOD_SPAWNS = {
     'simple': [],
-    'medium': [('Implement stock commands', 'sonnet')],
-    'advanced': [('Architect plans the todo CLI', 'opus'),
-                 ('Tester writes failing tests', 'sonnet'),
-                 ('Implementer builds the store', 'sonnet'),
-                 ('Reviewer inspects the diff', 'opus')],
+    'medium': [('implementer: stock commands', 'sonnet')],
+    'advanced': [('architect: plan the todo CLI', 'opus'),
+                 ('tester: write failing tests', 'sonnet'),
+                 ('implementer: build the store', 'sonnet'),
+                 ('reviewer: inspect the diff', 'opus')],
 }
 
 
@@ -25,8 +25,11 @@ def write_claude_output(folder, result, session_id=SESSION):
     (Path(folder) / 'claude-output.json').write_text(json.dumps(data))
 
 
-def spawn_entry(description, model=None, tool='Agent', prompt='Do the work.', tool_id=None):
+def spawn_entry(description, model=None, tool='Agent', prompt='Do the work.', tool_id=None,
+                subagent_type=None):
     arguments = {'description': description, 'prompt': prompt}
+    if subagent_type:
+        arguments['subagent_type'] = subagent_type
     if model:
         arguments['model'] = model
     call = {'type': 'tool_use', 'name': tool, 'input': arguments}
@@ -40,8 +43,9 @@ def write_transcript(projects_root, spawns, session_id=SESSION, main_model=MAIN_
     """spawns: (description, model) pairs, or dicts of spawn_entry keyword arguments."""
     folder = Path(projects_root) / SLUG
     folder.mkdir(parents=True, exist_ok=True)
+    synthetic = {'type': 'assistant', 'message': {'model': '<synthetic>', 'content': []}}
     first = {'type': 'assistant', 'message': {'model': main_model, 'content': []}}
-    entries = [first] + [spawn_entry(**(item if isinstance(item, dict) else
+    entries = [synthetic, first] + [spawn_entry(**(item if isinstance(item, dict) else
                                         dict(description=item[0], model=item[1])))
                          for item in spawns]
     lines = [json.dumps(entry) for entry in entries] + ['not json']
