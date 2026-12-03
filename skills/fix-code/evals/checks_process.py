@@ -89,13 +89,17 @@ def role_problems(mode, roles):
     if mode == 'simple':
         return (['simple allows at most one subagent'] if len(names) > 1 else []) + \
             ['simple allows no ' + role for role in ('tester', 'reviewer') if role in names]
+    unprefixed = ['subagent without a role prefix: ' + text for role, text in roles
+                  if role == 'other']
     # The coordinator plans, decomposes and diagnoses itself, so no architect agent exists.
     planned = ['the coordinator plans itself; found an architect subagent'] \
         if 'architect' in names else []
     if mode == 'medium':
-        return (['medium allows no tester subagent'] if 'tester' in names else []) + planned
+        return (['medium allows no tester subagent'] if 'tester' in names else []) + planned \
+            + unprefixed
     needed = ('tester', 'implementer', 'reviewer')
-    return ['advanced is missing ' + role for role in needed if role not in names] + planned
+    return ['advanced is missing ' + role for role in needed if role not in names] + planned \
+        + unprefixed
 
 
 def subagents_match_mode(ctx):

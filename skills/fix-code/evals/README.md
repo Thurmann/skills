@@ -63,10 +63,17 @@ Each record also holds claude's result `subtype` and `is_error`; `error_max_budg
 the run was stopped by its budget cap, and `summarize.py` counts those in a `budget stops`
 column.
 
-A run where claude itself failed (`is_error`, a non-zero exit, output that is not JSON, or a
-timeout, but not a budget stop) is recorded with an `error` such as `claude error: You've hit your
-5-hour limit...`; its checks are kept for inspection, but `summarize.py` counts it under `errors`
-and leaves it out of every average, so a usage-limit failure never shows up as a low score.
+Error versus scored. An `error` is recorded only for infrastructure failures: output that is not
+JSON, or JSON with `is_error: true` that is not a budget stop (for example `claude error: You've
+hit your 5-hour limit...`). Its checks are kept for inspection, but `summarize.py` counts it
+under `errors` and leaves it out of every average, so a usage-limit failure never shows up as a
+low score. A timeout (`timed_out`), a budget stop (`subtype` `error_max_budget_usd`) and a
+non-zero exit with valid, non-error JSON are scored, failed runs: they are graded normally and
+count in the pass rate, with `budget stops` and `timeouts` columns in the summary.
+
+The default `--model` is `opus` (in `run.py`, `local.py` and the workflow's `model` input),
+because the coordinator must be architect-class; `coordinator_strong` flags a weaker model, and
+the workflow warns when `model` names haiku or sonnet. Pass `--model` to override it.
 
 Summarize result files with `python3 skills/fix-code/evals/summarize.py PATH...` (a JSONL file
 or a directory searched recursively). It prints a Markdown table grouped by scenario, variant,
@@ -174,8 +181,11 @@ session id or transcript makes the dependent checks fail with a clear detail; no
   reviewer of another agent type with no model anywhere is unknown, which fails. Anything
   containing haiku or sonnet fails.
 
-These are heuristics: a subagent whose description has no role prefix or role noun classifies
-as `other`, and the checks cannot see work the coordinator did itself. Read the details before
+Every subagent description must start with its role prefix. In Medium and Advanced a subagent
+classified `other` fails `subagents_match_mode` ("subagent without a role prefix: ..."); Simple
+is lenient but still counts it toward its one-subagent limit.
+
+These are heuristics: a role noun in an unprefixed description still classifies it, and the checks cannot see work the coordinator did itself. Read the details before
 trusting a pass or a fail.
 
 A scenario may set `suggested_budget_usd` (new-project suggests 6). `local.py` warns, in the plan

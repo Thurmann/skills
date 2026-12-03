@@ -27,6 +27,7 @@ from common import EVALS, EvalError, budget_usd, minutes, run_count
 DEFAULT_SKILL_DIR = EVALS.parent
 PLUGIN_JSON = {'name': 'fixeval', 'version': '0.0.0', 'description': 'fix-code under evaluation'}
 BUDGET_STOP = 'error_max_budget_usd'
+DEFAULT_MODEL = 'opus'
 BYPASS_WARNING = ('Refusing to run: this executes the agent with permissions bypassed inside '
                   'temporary sandboxes and spends real budget. Re-run with --confirm-bypass.')
 
@@ -35,7 +36,8 @@ def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--scenario', action='append', help='scenario id; repeat; default all')
     parser.add_argument('--variant', choices=['skill', 'baseline'], default='skill')
-    parser.add_argument('--model')
+    parser.add_argument('--model', default=DEFAULT_MODEL,
+                        help='the coordinator needs an architect-class model (default opus)')
     parser.add_argument('--implementer-model')
     parser.add_argument('--runs', type=run_count, default=1)
     parser.add_argument('--budget-usd', type=budget_usd, default=2.0)
@@ -79,17 +81,18 @@ def parse_claude_output(text):
 
 
 def claude_failure(output, exit_code, timed_out):
-    """A short reason when claude itself failed, else None. A budget stop is a scored run."""
+    """A short reason when claude failed for infrastructure reasons, else None.
+
+    A timeout, a budget stop, and a non-zero exit with valid non-error JSON are scored runs.
+    """
     if timed_out:
-        return 'claude timed out'
+        return None
     if output is None:
         return 'claude produced no JSON output'
-    if output.get('subtype') == BUDGET_STOP:
+    if output.get('subtype') == BUDGET_STOP or not output.get('is_error'):
         return None
-    if output.get('is_error'):
-        text = ' '.join(str(output.get('result') or 'no result').split())
-        return 'claude error: ' + (text[:80] + '\u2026' if len(text) > 80 else text)
-    return 'claude exited ' + str(exit_code) if exit_code else None
+    text = ' '.join(str(output.get('result') or 'no result').split())
+    return 'claude error: ' + (text[:80] + '\u2026' if len(text) > 80 else text)
 
 
 def stop(process):

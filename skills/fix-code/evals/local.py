@@ -29,7 +29,7 @@ def parse_args(argv):
     parser.add_argument('--scenarios', help='comma-separated scenario ids, or all')
     parser.add_argument('--list', action='store_true', help='list the scenarios and exit')
     parser.add_argument('--variant', choices=list(VARIANTS), default='skill')
-    parser.add_argument('--model')
+    parser.add_argument('--model', default=run.DEFAULT_MODEL, help='default opus (architect-class)')
     parser.add_argument('--implementer-model')
     parser.add_argument('--runs', type=run_count, default=1)
     parser.add_argument('--budget-usd', type=budget_usd, default=BUDGET_USD,
