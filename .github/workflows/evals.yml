@@ -30,7 +30,7 @@ on:
         type: string
         default: '2'
       timeout_min:
-        description: Minutes allowed for each run (5 to 55)
+        description: Minutes allowed for each run (5 to 50)
         type: string
         default: '40'
       claude_code_version:
