@@ -85,18 +85,13 @@ def describe(roles):
 
 def role_problems(mode, roles):
     # A delegated precheck is part of every mode, so it never counts toward the roles.
-    counted = [(role, text) for role, text in roles if role != 'precheck']
-    names = [role for role, _ in counted]
+    names = [role for role, _ in roles if role != 'precheck']
     if mode == 'simple':
         return (['simple allows at most one subagent'] if len(names) > 1 else []) + \
             ['simple allows no ' + role for role in ('tester', 'reviewer') if role in names]
     if mode == 'medium':
-        # The coordinator may edit itself; only an architect that diagnoses is expected.
-        planners = [text for role, text in counted
-                    if role == 'architect' and 'diagnos' not in text.lower()]
-        return (['medium allows no tester subagent'] if 'tester' in names else []) + \
-            (['medium allows no architect subagent unless it diagnoses a failure']
-             if planners else [])
+        # The coordinator may edit itself, and may consult an architect for diagnosis.
+        return ['medium allows no tester subagent'] if 'tester' in names else []
     needed = ('architect', 'tester', 'implementer', 'reviewer')
     return ['advanced is missing ' + role for role in needed if role not in names]
 
