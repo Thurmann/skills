@@ -35,7 +35,8 @@ if plugin:
     log['has_skill_md'] = os.path.isfile(plugin + '/skills/fix-code/SKILL.md')
 json.dump(log, open(os.environ['FAKE_CLAUDE_LOG'], 'w'))
 print(json.dumps({'total_cost_usd': 0.12, 'duration_ms': 3000, 'num_turns': 4,
-                  'is_error': False, 'result': 'done', 'session_id': 'sess-123'}))
+                  'is_error': False, 'subtype': 'success', 'result': 'done',
+                  'session_id': 'sess-123'}))
 '''
 
 HANGING_CLAUDE = '''#!/usr/bin/env python3
@@ -172,6 +173,23 @@ class RunTests(unittest.TestCase):
         self.invoke('--confirm-bypass')
         argv = json.loads(self.log.read_text())['argv']
         self.assertEqual(argv[argv.index('--max-budget-usd') + 1], '2.0')
+
+    def test_record_holds_the_result_subtype_and_a_budget_stop(self):
+        self.invoke('--confirm-bypass')
+        self.assertEqual(self.results_lines()[0]['subtype'], 'success')
+        self.install(FAKE_CLAUDE.replace("'subtype': 'success'",
+                                         "'subtype': 'error_max_budget_usd'"
+                                         ).replace("'is_error': False", "'is_error': True"))
+        self.invoke('--confirm-bypass')
+        stopped = self.results_lines()[1]
+        self.assertEqual((stopped['subtype'], stopped['is_error']), ('error_max_budget_usd', True))
+
+    def test_runs_and_budget_are_capped_and_must_be_finite(self):
+        for bad in (['--runs', '11'], ['--runs', '0'], ['--budget-usd', '50.5'],
+                    ['--budget-usd', '0'], ['--budget-usd', 'inf'], ['--budget-usd', 'nan']):
+            with self.assertRaises(SystemExit) as caught, contextlib.redirect_stderr(io.StringIO()):
+                run.parse_args(['--confirm-bypass', *bad])
+            self.assertEqual(caught.exception.code, 2, bad)
 
     def test_claude_output_is_saved_in_the_sandbox_for_grading(self):
         self.invoke('--confirm-bypass', '--keep')

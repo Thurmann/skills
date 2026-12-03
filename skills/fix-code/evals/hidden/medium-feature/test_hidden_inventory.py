@@ -5,7 +5,8 @@ import os
 import tempfile
 import unittest
 
-from inventory import cli
+from inventory import cli, errors, validation
+from inventory.models import Item
 
 ROWS = [('widget', 2), ('apple', 10), ('gadget', 4), ('bolt', 5), ('cog', 0)]
 
@@ -119,3 +120,35 @@ class HiddenFormatTests(unittest.TestCase):
             _, out, _ = run_cli('low-stock', write_items(folder, ROWS), '--threshold', '0',
                                 '--format', 'json')
         self.assertEqual(json.loads(out), [])
+
+
+class HiddenModuleTests(unittest.TestCase):
+    def test_with_quantity_returns_a_changed_copy(self):
+        item = Item('bolt', 9)
+        self.assertEqual(item.with_quantity(4), Item('bolt', 4))
+        self.assertEqual(item, Item('bolt', 9))
+
+    def test_the_exceptions_share_a_base_class(self):
+        for name in ('UnknownItemError', 'InvalidQuantityError', 'InsufficientStockError'):
+            self.assertTrue(issubclass(getattr(errors, name), errors.InventoryError), name)
+
+    def test_validate_quantity_accepts_positive_and_rejects_the_rest(self):
+        validation.validate_quantity(1)
+        for amount in (0, -2):
+            with self.assertRaises(errors.InvalidQuantityError) as caught:
+                validation.validate_quantity(amount)
+            self.assertEqual(str(caught.exception), 'quantity must be positive')
+
+    def test_find_item_returns_the_item_or_raises(self):
+        items = [Item('bolt', 9), Item('nut', 2)]
+        self.assertEqual(validation.find_item(items, 'nut'), Item('nut', 2))
+        with self.assertRaises(errors.UnknownItemError) as caught:
+            validation.find_item(items, 'cog')
+        self.assertEqual(str(caught.exception), 'unknown item cog')
+
+    def test_check_available_raises_when_stock_is_short(self):
+        validation.check_available(Item('bolt', 9), 9)
+        with self.assertRaises(errors.InsufficientStockError) as caught:
+            validation.check_available(Item('bolt', 9), 10)
+        self.assertEqual(str(caught.exception),
+                         'insufficient stock for bolt: have 9, need 10')
