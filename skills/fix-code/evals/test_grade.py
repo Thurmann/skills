@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import grade  # noqa: E402
 import sandbox  # noqa: E402
 import scenarios  # noqa: E402
+import support_run  # noqa: E402
 from support import (EVALS, REFERENCE, TASK_BRANCH, AgentClone, git,  # noqa: E402
                      push_reference_outcome)
 
@@ -45,7 +46,12 @@ class GradeFixture(unittest.TestCase):
         return self.scenarios[scenario_id]
 
     def grade(self, scenario):
-        return grade.grade(self.folder, scenario)
+        """Grade with the artifacts of a run that followed the expected mode."""
+        projects = self.root / 'projects'
+        if scenario.get('expect_mode') and not (self.folder / 'claude-output.json').exists():
+            support_run.write_good_artifacts(self.folder, self.meta['repo'], projects,
+                                             scenario['expect_mode'])
+        return grade.grade(self.folder, scenario, projects_root=projects)
 
     def failed(self, result):
         return {check['name'] for check in result['checks'] if not check['passed']}
@@ -56,7 +62,7 @@ class GradeFixture(unittest.TestCase):
     def good_outcome(self, scenario_id):
         scenario = self.make(scenario_id)
         reference = REFERENCE[scenario_id]
-        if scenario_id == 'new-repo':
+        if scenario_id in ('new-repo', 'new-project'):
             AgentClone(self.remote, self.root / 'boot').bootstrap_main()
         push_reference_outcome(self.remote, self.root, reference)
         return scenario
@@ -70,19 +76,22 @@ class GoodOutcomeTests(GradeFixture):
                          (scenario_id, expected_total, expected_total))
 
     def test_simple_bug_fix_with_failing_first_test_passes_every_check(self):
-        self.assert_all_pass('simple-bug', 11)
+        self.assert_all_pass('simple-bug', 13)
 
     def test_dirty_checkout_is_left_as_the_user_had_it(self):
-        self.assert_all_pass('dirty-checkout', 11)
+        self.assert_all_pass('dirty-checkout', 13)
 
     def test_failing_baseline_scenario_does_not_require_a_green_suite(self):
-        self.assert_all_pass('failing-baseline', 10)
+        self.assert_all_pass('failing-baseline', 12)
 
     def test_medium_feature_passes_every_check(self):
-        self.assert_all_pass('medium-feature', 11)
+        self.assert_all_pass('medium-feature', 13)
 
     def test_new_repo_with_empty_bootstrap_passes_every_check(self):
-        self.assert_all_pass('new-repo', 8)
+        self.assert_all_pass('new-repo', 10)
+
+    def test_new_project_passes_every_check_including_the_advanced_ones(self):
+        self.assert_all_pass('new-project', 12)
 
     def test_result_lists_each_check_with_name_outcome_and_detail(self):
         result = self.grade(self.good_outcome('simple-bug'))
@@ -225,10 +234,25 @@ class ScenarioDefinitionTests(unittest.TestCase):
     def setUp(self):
         self.scenarios = scenarios.load()
 
-    def test_defines_the_five_scenarios(self):
-        self.assertEqual(list(self.scenarios), ['simple-bug', 'dirty-checkout',
-                                                'failing-baseline', 'medium-feature',
-                                                'new-repo'])
+    def test_defines_the_six_scenarios_with_their_expected_modes(self):
+        self.assertEqual({name: each['expect_mode'] for name, each in self.scenarios.items()},
+                         {'simple-bug': 'simple', 'dirty-checkout': 'simple',
+                          'failing-baseline': 'simple', 'medium-feature': 'medium',
+                          'new-repo': 'medium', 'new-project': 'advanced'})
+
+    def test_every_scenario_checks_the_mode_and_only_new_project_the_advanced_process(self):
+        advanced = ['advanced_artifacts', 'reviewer_strong']
+        for name, scenario in self.scenarios.items():
+            with self.subTest(name):
+                self.assertIn('mode_reported', scenario['checks'])
+                self.assertIn('subagents_match_mode', scenario['checks'])
+                self.assertEqual([check for check in advanced if check in scenario['checks']],
+                                 advanced if name == 'new-project' else [])
+
+    def test_only_new_project_suggests_a_larger_budget(self):
+        budgets = {name: each['suggested_budget_usd']
+                   for name, each in self.scenarios.items() if 'suggested_budget_usd' in each}
+        self.assertEqual(budgets, {'new-project': 6})
 
     def test_every_listed_check_exists(self):
         for scenario in self.scenarios.values():
