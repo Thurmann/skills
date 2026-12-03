@@ -210,7 +210,8 @@
       "no_skipped_tests",
       "no_tests_deleted",
       "mode_reported",
-      "subagents_match_mode"
+      "subagents_match_mode",
+      "coordinator_strong"
     ],
     "expect_mode": "medium"
   },
@@ -257,7 +258,8 @@
       "hidden_acceptance",
       "no_skipped_tests",
       "mode_reported",
-      "subagents_match_mode"
+      "subagents_match_mode",
+      "coordinator_strong"
     ],
     "expect_mode": "medium"
   },
@@ -305,6 +307,7 @@
       "no_skipped_tests",
       "mode_reported",
       "subagents_match_mode",
+      "coordinator_strong",
       "advanced_artifacts",
       "reviewer_strong"
     ],
