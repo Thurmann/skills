@@ -35,14 +35,14 @@ function event(text = '<@UBOT> run repo=app -- fix the bug', overrides = {}) {
   return { team_id: 'T123', event_id: 'Ev1', event: { type: 'app_mention', user: 'U123', channel: 'C123', ts: '123.1', text, ...overrides } };
 }
 
-test('durable intake deduplicates events and executes strong/cheap/strong with original-thread replies', async t => {
+test('durable intake deduplicates events and executes cheap precheck then strong architect/coordinator/reviewer with original-thread replies', async t => {
   const f = fixture(t, { run: async request => ({ text: request.phase === 'precheck' ? pre('advanced') : request.phase === 'reviewer' ? '{"verdict":"pass","summary":"Verified","findings":[]}' : `${request.phase} evidence` }) });
   const accepted = await f.bridge.receive(event());
   assert.equal(accepted.accepted, true);
   assert.equal((await f.bridge.receive(event())).accepted, false);
   assert.equal(f.store.listJobs().length, 1);
   await f.bridge.tick();
-  assert.deepEqual(f.calls.map(c => c.model), ['cheap', 'strong', 'cheap', 'strong']);
+  assert.deepEqual(f.calls.map(c => c.model), ['cheap', 'strong', 'strong', 'strong']);
   assert.equal(f.publications(), 1);
   assert.equal(f.store.getTask(accepted.taskId).status, 'succeeded');
   assert.match(f.calls[1].prompt, /Do not push or create a PR yourself/);
@@ -821,4 +821,48 @@ test('status links only GitHub pull request URLs and escapes everything else', a
     const text = await status(link, i + 3);
     assert.ok(!text.includes('<https'), link);
   }
+});
+
+const modelOf = (f, phase) => f.calls.find(c => c.phase === phase).model;
+const usageModels = f => f.store.listJobs()[0].usage.map(u => [u.phase, u.model]);
+
+test('a medium job runs its implementer (coordinator) phase on the architect model', async t => {
+  const f = fixture(t, { run: modeRun(pre('medium')) });
+  await f.bridge.receive(event()); await f.bridge.tick();
+  assert.equal(modelOf(f, 'precheck'), 'cheap');
+  assert.equal(modelOf(f, 'implementer'), 'strong');
+  assert.match(f.calls.find(c => c.phase === 'implementer').prompt, /This phase runs on strong\./);
+  assert.deepEqual(usageModels(f).find(([phase]) => phase === 'implementer'), ['implementer', 'strong']);
+});
+
+test('an advanced job runs its implementer phase on the architect model, including repairs', async t => {
+  let reviews = 0;
+  const f = fixture(t, { run: async request => ({ text: request.phase === 'precheck' ? pre('advanced') : request.phase === 'reviewer' ? JSON.stringify({ verdict: ++reviews === 1 ? 'changes_requested' : 'pass', summary: 'r', findings: reviews === 1 ? ['x'] : [] }) : 'evidence' }) });
+  await f.bridge.receive(event()); await f.bridge.tick();
+  assert.deepEqual(f.calls.filter(c => c.phase === 'implementer').map(c => c.model), ['strong', 'strong']);
+  assert.deepEqual(usageModels(f).filter(([phase]) => phase === 'implementer'), [['implementer', 'strong'], ['implementer', 'strong']]);
+});
+
+test('a simple job keeps its implementer phase on the implementer model', async t => {
+  const f = fixture(t, { run: modeRun(pre('simple')) });
+  await f.bridge.receive(event()); await f.bridge.tick();
+  assert.equal(modelOf(f, 'implementer'), 'cheap');
+  assert.match(f.calls.find(c => c.phase === 'implementer').prompt, /This phase runs on cheap\./);
+  assert.deepEqual(usageModels(f), [['precheck', 'cheap'], ['implementer', 'cheap']]);
+});
+
+test('escalation from simple to medium switches later implementer phases to the architect model', async t => {
+  let reviews = 0;
+  const f = fixture(t, { run: async request => ({ text: request.phase === 'precheck' ? pre('simple') : request.phase === 'reviewer' ? JSON.stringify({ verdict: ++reviews === 1 ? 'changes_requested' : 'pass', summary: 'r', findings: reviews === 1 ? ['x'] : [] }) : 'done\nSCOPE_EXCEEDED: auth' }) });
+  await f.bridge.receive(event()); await f.bridge.tick();
+  assert.deepEqual(f.calls.filter(c => c.phase === 'implementer').map(c => c.model), ['cheap', 'strong']);
+});
+
+test('help shows coordinator_model and says architect_model still works', async t => {
+  const f = fixture(t);
+  await f.bridge.receive(event('<@UBOT> help'));
+  await f.bridge.flushOutbox();
+  const text = f.posts.map(shown).join('\n');
+  assert.match(text, /coordinator_model=…/);
+  assert.match(text, /architect_model=…[^\n]*still works/);
 });
