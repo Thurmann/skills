@@ -134,6 +134,7 @@ jobs:
         with:
           python-version: '3.12'
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           pattern: eval-*
           path: results

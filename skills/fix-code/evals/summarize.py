@@ -12,16 +12,29 @@ COLUMNS = ['scenario', 'variant', 'model', 'implementer_model', 'runs', 'checks'
 def result_files(paths):
     files = []
     for path in map(Path, paths):
-        files += sorted(path.rglob('*.jsonl')) if path.is_dir() else [path]
+        if path.is_dir():
+            files += sorted(path.rglob('*.jsonl'))
+        elif path.is_file():
+            files.append(path)
     return files
+
+
+def add_record(records, line, where):
+    try:
+        record = json.loads(line)
+    except ValueError:
+        print('warning: skipping invalid JSON at ' + where, file=sys.stderr)
+        return
+    if isinstance(record, dict):
+        records.append(record)
 
 
 def load_records(paths):
     records = []
     for file in result_files(paths):
-        for line in file.read_text().splitlines():
+        for number, line in enumerate(file.read_text().splitlines(), 1):
             if line.strip():
-                records.append(json.loads(line))
+                add_record(records, line, '{}:{}'.format(file, number))
     return records
 
 
@@ -69,7 +82,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('paths', nargs='+', help='JSONL file, or directory searched recursively')
     args = parser.parse_args(argv)
-    print('\n'.join(render(load_records(args.paths))))
+    records = load_records(args.paths)
+    print('\n'.join(render(records)) if records else 'No eval results found.')
     return 0
 
 
