@@ -80,6 +80,17 @@ class CleanWorktreesTest(unittest.TestCase):
         self.assertFalse(self.task_folder.exists())
         self.assertEqual(len(self.branches()), 5)
 
+    def test_confirmation_shows_size_of_each_entry_and_total(self) -> None:
+        (self.folder / "fix-code-old-2" / "big.bin").write_bytes(b"\0" * (3 * 1024 * 1024))
+        (self.task_folder / "task" / "big.bin").write_bytes(b"\0" * (5 * 1024 * 1024))
+        lines = self.clean("-n", "-a", "-y", "source").splitlines()
+        old = next(line for line in lines if "fix-code-old-2" in line)
+        self.assertRegex(old, r"\b3\.0M\b")
+        task = next(line for line in lines if line.strip().startswith("source/fix-code-change-1/"))
+        self.assertRegex(task, r"\b5\.0M\b")
+        total = next(line for line in lines if line.startswith("Total"))
+        self.assertRegex(total, r"\b8\.0M\b")
+
     def test_removes_leftover_files_in_task_folder(self) -> None:
         (self.task_folder / "stray.log").write_text("leftover\n")
         self.clean("-a", "-y", "source")
