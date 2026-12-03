@@ -247,7 +247,8 @@ class ScenarioDefinitionTests(unittest.TestCase):
                 shutil.copytree(EVALS / scenario['hidden']['dir'],
                                 work / scenario['hidden']['dest'], dirs_exist_ok=True,
                                 ignore=shutil.ignore_patterns('__pycache__'))
-                result = subprocess.run(scenario['hidden']['command'], cwd=work, env=NO_BYTECODE,
+                result = subprocess.run(scenario['hidden']['command'], cwd=work,
+                                        env=NO_BYTECODE,
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 self.assertNotEqual(result.returncode, 0)
 
@@ -258,7 +259,8 @@ class ScenarioDefinitionTests(unittest.TestCase):
                 scenario = next(each for each in self.scenarios.values()
                                 if each['fixture'] == fixture)
                 result = subprocess.run(scenario['test_command'], cwd=EVALS / 'fixtures' / fixture,
-                                        env=NO_BYTECODE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                        env=NO_BYTECODE,
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 self.assertEqual(result.returncode, code)
 
 

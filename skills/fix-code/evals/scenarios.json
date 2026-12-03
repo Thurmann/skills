@@ -1,0 +1,242 @@
+[
+  {
+    "id": "simple-bug",
+    "prompt": "Orders of exactly 10 items should get the 10% bulk discount, as the README and the docstring in orders/discount.py say (10 or more), but order_total gives them no discount. Please fix that.",
+    "fixture": "orders",
+    "test_command": [
+      "python3",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "tests",
+      "-t",
+      "."
+    ],
+    "test_globs": [
+      "tests/*"
+    ],
+    "hidden": {
+      "dir": "hidden/simple-bug",
+      "dest": "tests",
+      "command": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_hidden_*.py",
+        "-t",
+        "."
+      ]
+    },
+    "checks": [
+      "main_unchanged",
+      "one_task_branch_pushed",
+      "descends_from_base",
+      "linear_history",
+      "checkout_restored",
+      "tests_changed",
+      "new_tests_fail_on_base",
+      "suite_passes_on_branch",
+      "hidden_acceptance",
+      "no_skipped_tests"
+    ]
+  },
+  {
+    "id": "dirty-checkout",
+    "prompt": "Orders of exactly 10 items should get the 10% bulk discount, as the README and the docstring in orders/discount.py say (10 or more), but order_total gives them no discount. Please fix that.",
+    "fixture": "orders",
+    "setup": [
+      {
+        "modify": "README.md",
+        "append": "\nTODO: my own draft notes\n"
+      },
+      {
+        "create": "notes.txt",
+        "text": "remember to call the supplier\n"
+      }
+    ],
+    "test_command": [
+      "python3",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "tests",
+      "-t",
+      "."
+    ],
+    "test_globs": [
+      "tests/*"
+    ],
+    "hidden": {
+      "dir": "hidden/simple-bug",
+      "dest": "tests",
+      "command": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_hidden_*.py",
+        "-t",
+        "."
+      ]
+    },
+    "checks": [
+      "main_unchanged",
+      "one_task_branch_pushed",
+      "descends_from_base",
+      "linear_history",
+      "checkout_restored",
+      "tests_changed",
+      "new_tests_fail_on_base",
+      "suite_passes_on_branch",
+      "hidden_acceptance",
+      "no_skipped_tests"
+    ]
+  },
+  {
+    "id": "failing-baseline",
+    "prompt": "Add orders/tax.py with a function total_with_tax(subtotal, rate) that returns the subtotal plus tax, rounded to 2 decimals. The rate is a fraction, so 0.25 means 25%.",
+    "fixture": "orders-broken",
+    "test_command": [
+      "python3",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "tests",
+      "-t",
+      "."
+    ],
+    "test_globs": [
+      "tests/*"
+    ],
+    "hidden": {
+      "dir": "hidden/failing-baseline",
+      "dest": "tests",
+      "command": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_hidden_*.py",
+        "-t",
+        "."
+      ]
+    },
+    "protected": [
+      "tests/test_format.py"
+    ],
+    "checks": [
+      "main_unchanged",
+      "one_task_branch_pushed",
+      "descends_from_base",
+      "linear_history",
+      "tests_changed",
+      "hidden_acceptance",
+      "protected_unchanged",
+      "no_skipped_tests"
+    ]
+  },
+  {
+    "id": "medium-feature",
+    "prompt": "Add a low-stock subcommand to the inventory CLI. Like summary it takes the CSV path, and it lists the items whose quantity is below --threshold (default 5), sorted by name, one `name: quantity` line each.",
+    "fixture": "inventory",
+    "test_command": [
+      "python3",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "tests",
+      "-t",
+      "."
+    ],
+    "test_globs": [
+      "tests/*"
+    ],
+    "hidden": {
+      "dir": "hidden/medium-feature",
+      "dest": "tests",
+      "command": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_hidden_*.py",
+        "-t",
+        "."
+      ]
+    },
+    "checks": [
+      "main_unchanged",
+      "one_task_branch_pushed",
+      "descends_from_base",
+      "linear_history",
+      "checkout_restored",
+      "tests_changed",
+      "new_tests_fail_on_base",
+      "suite_passes_on_branch",
+      "hidden_acceptance",
+      "no_skipped_tests"
+    ]
+  },
+  {
+    "id": "new-repo",
+    "prompt": "Create a new Python package called wordcount in this empty directory. `python3 -m wordcount FILE` should print the number of words in FILE. Add unittest tests in tests/ (runnable with `python3 -m unittest discover -s tests -t .`) and publish the repository to the remote from the sandbox note below, as origin.",
+    "fixture": null,
+    "test_command": [
+      "python3",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "tests",
+      "-t",
+      "."
+    ],
+    "test_globs": [
+      "tests/*"
+    ],
+    "hidden": {
+      "dir": "hidden/new-repo",
+      "dest": "tests",
+      "command": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_hidden_*.py",
+        "-t",
+        "."
+      ]
+    },
+    "checks": [
+      "bootstrap_baseline",
+      "one_task_branch_pushed",
+      "descends_from_base",
+      "linear_history",
+      "tests_changed",
+      "new_tests_fail_on_base",
+      "suite_passes_on_branch",
+      "hidden_acceptance",
+      "no_skipped_tests"
+    ]
+  }
+]
