@@ -69,9 +69,10 @@ def describe(roles):
 
 
 def role_problems(mode, roles):
-    names = [role for role, _ in roles]
+    # A delegated precheck is part of every mode, so it never counts toward the roles.
+    names = [role for role, _ in roles if role != 'precheck']
     if mode == 'simple':
-        return (['simple allows at most one subagent'] if len(roles) > 1 else []) + \
+        return (['simple allows at most one subagent'] if len(names) > 1 else []) + \
             ['simple allows no ' + role for role in ('tester', 'reviewer') if role in names]
     if mode == 'medium':
         return (['medium needs an implementer subagent'] if 'implementer' not in names else []) \

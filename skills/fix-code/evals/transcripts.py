@@ -5,7 +5,8 @@ import re
 
 SPAWN_TOOLS = ('Agent', 'Task')
 # The role keywords, most specific first; the one appearing earliest in the text wins.
-ROLES = {'architect': r'architect|\bplan', 'reviewer': r'review', 'tester': r'test',
+ROLES = {'precheck': r'precheck|classif', 'architect': r'architect|\bplan',
+         'reviewer': r'review', 'tester': r'test',
          'implementer': r'implement|\bbuild|\bcod(e|ing)\b'}
 
 
@@ -37,12 +38,14 @@ def content_items(entry):
 
 def spawns(entries):
     """Subagent spawns (tool_use Agent/Task) as dicts with description, prompt and model."""
-    found = []
+    found, seen = [], set()
     for entry in entries:
         for item in content_items(entry):
             arguments = item.get('input')
             if item.get('type') == 'tool_use' and item.get('name') in SPAWN_TOOLS \
-                    and isinstance(arguments, dict):
+                    and isinstance(arguments, dict) and item.get('id', id(item)) not in seen:
+                # Real transcripts can log one tool call in several entries.
+                seen.add(item.get('id', id(item)))
                 found.append({'description': str(arguments.get('description') or ''),
                               'prompt': str(arguments.get('prompt') or ''),
                               'model': arguments.get('model') or None})
