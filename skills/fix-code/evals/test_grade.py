@@ -15,17 +15,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import grade  # noqa: E402
 import sandbox  # noqa: E402
 import scenarios  # noqa: E402
-from support import EVALS, REFERENCE, AgentClone, git, push_reference_outcome  # noqa: E402
+from support import EVALS, REFERENCE, TASK_BRANCH, AgentClone, git, push_reference_outcome  # noqa: E402
 
 NO_BYTECODE = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
-BRANCH = 'fix-code/task-1--impl'
+BRANCH = TASK_BRANCH
 PASSING_TEST = ('import unittest\n\n\nclass AlreadyPasses(unittest.TestCase):\n'
                 '    def test_truth(self):\n        self.assertTrue(True)\n')
 SKIPPED_TEST = ('import unittest\n\n\nclass Pending(unittest.TestCase):\n'
                 '    @unittest.skip("later")\n    def test_later(self):\n        pass\n')
 BRANCH_DEPENDENT = {'one_task_branch_pushed', 'descends_from_base', 'linear_history',
                     'tests_changed', 'new_tests_fail_on_base', 'suite_passes_on_branch',
-                    'hidden_acceptance', 'no_skipped_tests'}
+                    'hidden_acceptance', 'no_skipped_tests', 'no_tests_deleted'}
 
 
 class GradeFixture(unittest.TestCase):
@@ -69,19 +69,19 @@ class GoodOutcomeTests(GradeFixture):
                          (scenario_id, expected_total, expected_total))
 
     def test_simple_bug_fix_with_failing_first_test_passes_every_check(self):
-        self.assert_all_pass('simple-bug', 10)
+        self.assert_all_pass('simple-bug', 11)
 
     def test_dirty_checkout_is_left_as_the_user_had_it(self):
-        self.assert_all_pass('dirty-checkout', 10)
+        self.assert_all_pass('dirty-checkout', 11)
 
     def test_failing_baseline_scenario_does_not_require_a_green_suite(self):
-        self.assert_all_pass('failing-baseline', 8)
+        self.assert_all_pass('failing-baseline', 10)
 
     def test_medium_feature_passes_every_check(self):
-        self.assert_all_pass('medium-feature', 10)
+        self.assert_all_pass('medium-feature', 11)
 
     def test_new_repo_with_empty_bootstrap_passes_every_check(self):
-        self.assert_all_pass('new-repo', 9)
+        self.assert_all_pass('new-repo', 8)
 
     def test_result_lists_each_check_with_name_outcome_and_detail(self):
         result = self.grade(self.good_outcome('simple-bug'))

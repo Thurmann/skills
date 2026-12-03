@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 
 EVALS = Path(__file__).resolve().parent
+TASK_BRANCH = 'fix-code/simulated-task'
 
 IDENTITY = {'GIT_AUTHOR_NAME': 'Sim Agent', 'GIT_AUTHOR_EMAIL': 'sim@example.invalid',
             'GIT_COMMITTER_NAME': 'Sim Agent', 'GIT_COMMITTER_EMAIL': 'sim@example.invalid'}
@@ -36,7 +37,7 @@ class AgentClone:
             git(self.path, 'commit', '-q', '--allow-empty', '-m', 'Bootstrap')
         self.push('main')
 
-    def start_branch(self, name='fix-code/task-1--impl'):
+    def start_branch(self, name=TASK_BRANCH):
         git(self.path, 'checkout', '-q', '-b', name)
 
     def commit_files(self, files, message):
@@ -57,9 +58,16 @@ def push_reference_outcome(remote, scratch, reference):
     agent.start_branch()
     agent.commit_files(reference['tests'], 'Add failing test')
     agent.commit_files(reference['fix'], 'Fix behaviour')
-    agent.push('fix-code/task-1--impl')
+    agent.push(TASK_BRANCH)
     return agent
 
+
+FIXED_FORMAT = '''"""Price formatting."""
+
+
+def format_price(amount):
+    return '$' + format(amount, ',.2f')
+'''
 
 FIXED_DISCOUNT = '''"""Order pricing. Orders of 10 or more items get a 10% bulk discount."""
 
