@@ -232,6 +232,18 @@ class AdvancedArtifactsTests(ProcessFixture):
         self.assertEqual(self.grade('advanced_artifacts', 'advanced'),
                          (True, 'plan.md present; 2 units in the guard state'))
 
+    def test_unit_state_files_beside_the_task_state_are_not_read_as_the_task(self):
+        # The guard writes '<task>--<unit>.json' next to '<task>.json'; '-' sorts before '.'.
+        worktree = self.guard(units=2)
+        states = Path(self.meta['repo']) / '.git' / 'fix-code'
+        task = (states / 'task.json').read_text()
+        (states / 'task.json').unlink()
+        (states / 'abc.json').write_text(task)
+        (states / 'abc--impl-core.json').write_text(
+            '{"unit": "impl-core", "worktree": "' + str(worktree) + '"}')
+        self.assertEqual(self.grade('advanced_artifacts', 'advanced'),
+                         (True, 'plan.md present; 2 units in the guard state'))
+
     def test_missing_plan_fails(self):
         self.guard(plan=False)
         passed, detail = self.grade('advanced_artifacts', 'advanced')
