@@ -162,16 +162,14 @@ class SubagentsMatchModeTests(ProcessFixture):
                   ('reviewer: the diff', 'opus')]
         self.assertTrue(self.check('medium', spawns)[0])
 
-    def test_medium_rejects_a_tester_and_an_architect(self):
+    def test_medium_rejects_a_tester(self):
         passed, detail = self.check('medium', [('implementer: x', None), ('tester: tests', None)])
         self.assertFalse(passed)
         self.assertIn('medium allows no tester subagent', detail)
-        passed, detail = self.check('medium', [('architect: plan the feature', None)])
-        self.assertFalse(passed)
-        self.assertIn('medium allows no architect subagent', detail)
 
-    def test_medium_allows_an_architect_that_diagnoses_a_repeated_failure(self):
-        spawns = [('architect: diagnose the failing sell test', 'opus')]
+    def test_medium_allows_an_architect_consulted_for_diagnosis(self):
+        # The skill never fixes the wording of a diagnosis brief, so any architect passes.
+        spawns = [('architect: why does the json format test keep failing', 'opus')]
         self.assertTrue(self.check('medium', spawns)[0])
 
     def test_advanced_with_all_four_roles_passes(self):

@@ -154,9 +154,9 @@ class LocalTests(unittest.TestCase):
         self.assertIn('Worst-case total spend: $500.00 (10 runs x $50.00)', out)
 
     def test_matrix_requires_a_timeout_that_fits_the_job_limit(self):
-        for bad in ('4', '56', 'x', 'inf'):
+        for bad in ('4', '51', 'x', 'inf'):
             self.assertEqual(self.invoke('--matrix', '--timeout-min', bad)[0], 2, bad)
-        for good in ('5', '40', '55'):
+        for good in ('5', '40', '50'):
             self.assertEqual(self.invoke('--matrix', '--timeout-min', good)[0], 0, good)
 
     def test_claude_code_version_must_be_latest_or_a_release(self):
