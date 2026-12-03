@@ -5,18 +5,20 @@ import shutil
 from common import git
 from context import CheckFailed, output_tail
 
-SKIP_MARKER = re.compile(r'skip|expectedfailure|xfail', re.IGNORECASE)
+# Real skip constructs only, so a test named test_does_not_skip_zero_quantity is not flagged.
+SKIP_MARKER = re.compile(r'unittest\.skip|@skip|skipTest|skipIf|skipUnless|expectedFailure|'
+                         r'pytest\.mark\.(skip|xfail)|pytest\.skip')
 
 
 def tests_changed(ctx):
-    files = ctx.changed_test_files('AMDR')
+    files = ctx.added_or_modified_tests()
     if not files:
         raise CheckFailed('no file matching test_globs changed on the branch')
     return 'changed: ' + ', '.join(files)
 
 
 def new_tests_fail_on_base(ctx):
-    files = ctx.changed_test_files()
+    files = ctx.new_test_paths()
     if not files:
         raise CheckFailed('no added or modified test files to overlay on the base')
     worktree = ctx.checkout(ctx.base())
@@ -48,17 +50,22 @@ def hidden_acceptance(ctx):
 
 
 def added_lines_by_file(diff):
-    added, current = {}, None
+    """Added content lines per file; header lines are only recognised before a hunk starts."""
+    added, current, in_hunk = {}, None, False
     for line in diff.splitlines():
-        if line.startswith('+++ '):
+        if line.startswith('diff --git '):
+            current, in_hunk = None, False
+        elif line.startswith('@@'):
+            in_hunk = True
+        elif not in_hunk and line.startswith('+++ '):
             current = line[len('+++ b/'):]
-        elif line.startswith('+') and current:
+        elif in_hunk and line.startswith('+') and current:
             added.setdefault(current, []).append(line[1:])
     return added
 
 
 def no_skipped_tests(ctx):
-    files = ctx.changed_test_files()
+    files = ctx.new_test_paths()
     if not files:
         return 'no test files changed'
     diff = git(ctx.clone, 'diff', '-U0', ctx.base(), ctx.tip(), '--', *files)

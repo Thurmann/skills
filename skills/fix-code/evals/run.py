@@ -8,8 +8,10 @@ to the results file, and a summary table is printed.
 import argparse
 from datetime import datetime
 import json
+import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -20,7 +22,7 @@ import grade
 import prompts
 import sandbox
 import scenarios
-from common import EVALS
+from common import EVALS, EvalError
 
 DEFAULT_SKILL_DIR = EVALS.parent
 PLUGIN_JSON = {'name': 'fixeval', 'version': '0.0.0', 'description': 'fix-code under evaluation'}
@@ -40,6 +42,8 @@ def parse_args(argv):
     parser.add_argument('--keep', action='store_true', help='keep sandboxes for inspection')
     parser.add_argument('--results', type=Path)
     parser.add_argument('--skill-dir', type=Path, default=DEFAULT_SKILL_DIR)
+    parser.add_argument('--copy-skill', action='store_true',
+                        help='copy the skill into the plugin instead of symlinking it')
     parser.add_argument('--worktrees-root', type=Path,
                         default=Path.home() / 'workspace' / 'worktrees')
     parser.add_argument('--work-dir', help='parent of the temporary sandboxes')
@@ -49,12 +53,16 @@ def parse_args(argv):
     return parser.parse_args(argv)
 
 
-def make_plugin(plugin_dir, skill_dir):
-    """A throwaway plugin whose fix-code skill is a symlink to the skill under test."""
+def make_plugin(plugin_dir, skill_dir, copy=False):
+    """A throwaway plugin holding the skill under test, as a symlink or as a copy."""
     (plugin_dir / '.claude-plugin').mkdir(parents=True)
     (plugin_dir / '.claude-plugin' / 'plugin.json').write_text(json.dumps(PLUGIN_JSON) + '\n')
     (plugin_dir / 'skills').mkdir()
-    (plugin_dir / 'skills' / 'fix-code').symlink_to(Path(skill_dir).resolve())
+    target = plugin_dir / 'skills' / 'fix-code'
+    if copy:
+        shutil.copytree(skill_dir, target, ignore=shutil.ignore_patterns('__pycache__', 'results'))
+    else:
+        target.symlink_to(Path(skill_dir).resolve())
 
 
 def parse_claude_output(text):
@@ -66,51 +74,80 @@ def parse_claude_output(text):
 
 
 def run_claude(command, repo, timeout_min):
+    # A new session lets a timeout kill claude and every process it started.
+    process = subprocess.Popen(command, cwd=str(repo), text=True, start_new_session=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
-        done = subprocess.run(command, cwd=str(repo), text=True, timeout=timeout_min * 60,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        stdout, _ = process.communicate(timeout=timeout_min * 60)
     except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.communicate()
         return {}, None, True
-    return parse_claude_output(done.stdout), done.returncode, False
+    return parse_claude_output(stdout), process.returncode, False
 
 
-def run_one(args, scenario, number):
-    work = Path(tempfile.mkdtemp(prefix='fixeval-', dir=args.work_dir)).resolve()
+def execute(args, scenario, work, record):
+    """Create the sandbox, run claude in it, and grade; fills record in place."""
     sandbox_dir = work / 'sandbox'
     sandbox_dir.mkdir()
     meta = sandbox.create(scenario, sandbox_dir, uuid.uuid4().hex[:6])
+    record['sandbox'] = str(sandbox_dir)
     plugin_dir = None
     if args.variant == 'skill':
         plugin_dir = work / 'plugin'
-        make_plugin(plugin_dir, args.skill_dir)
+        make_plugin(plugin_dir, args.skill_dir, args.copy_skill)
     prompt = prompts.build_prompt(scenario, args.variant, meta['remote'], args.implementer_model)
     command = prompts.build_command(prompt, args.variant, args.budget_usd, args.model,
                                     plugin_dir, args.claude_bin)
     started = time.monotonic()
     output, exit_code, timed_out = run_claude(command, meta['repo'], args.timeout_min)
-    minutes = round((time.monotonic() - started) / 60, 2)
+    record.update(minutes=round((time.monotonic() - started) / 60, 2), exit_code=exit_code,
+                  timed_out=timed_out, cost_usd=output.get('total_cost_usd'),
+                  duration_ms=output.get('duration_ms'), num_turns=output.get('num_turns'),
+                  is_error=output.get('is_error'))
+    graded = grade.grade(sandbox_dir, scenario)
+    record.update(checks=graded['checks'], passed=graded['passed'], total=graded['total'])
+
+
+def release(args, work):
+    """Remove the sandbox and its task worktrees; the work dir goes even if that fails."""
+    sandbox_dir = work / 'sandbox'
+    if args.keep:
+        print('kept sandbox: ' + str(sandbox_dir), file=sys.stderr)
+        return
     try:
-        graded = grade.grade(sandbox_dir, scenario)
-    finally:  # A grading crash must not leave sandboxes or task worktrees behind.
-        if args.keep:
-            print('kept sandbox: ' + str(sandbox_dir), file=sys.stderr)
-        else:
+        if sandbox_dir.exists():
             sandbox.cleanup(sandbox_dir, args.worktrees_root)
-            shutil.rmtree(work, ignore_errors=True)
-    return dict(timestamp=datetime.now().isoformat(timespec='seconds'), scenario=scenario['id'],
-                variant=args.variant, model=args.model, implementer_model=args.implementer_model,
-                run=number, checks=graded['checks'], passed=graded['passed'],
-                total=graded['total'], cost_usd=output.get('total_cost_usd'),
-                duration_ms=output.get('duration_ms'), num_turns=output.get('num_turns'),
-                is_error=output.get('is_error'), exit_code=exit_code, timed_out=timed_out,
-                minutes=minutes)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def run_one(args, scenario, number):
+    record = dict(timestamp=datetime.now().isoformat(timespec='seconds'),
+                  scenario=scenario['id'], variant=args.variant, model=args.model,
+                  implementer_model=args.implementer_model, run=number, checks=[], passed=0,
+                  total=len(scenario['checks']), cost_usd=None, duration_ms=None,
+                  num_turns=None, is_error=None, exit_code=None, timed_out=False, minutes=0)
+    expected = (EvalError, OSError, subprocess.SubprocessError, ValueError)
+    work = Path(tempfile.mkdtemp(prefix='fixeval-', dir=args.work_dir)).resolve()
+    try:
+        execute(args, scenario, work, record)
+    except expected as error:
+        record['error'] = type(error).__name__ + ': ' + str(error)
+    try:
+        release(args, work)
+    except expected as error:  # Reported beside, never instead of, the run's own error.
+        record['cleanup_error'] = type(error).__name__ + ': ' + str(error)
+    return record
 
 
 def summary_row(record):
     models = (record['model'] or 'default') + '/' + (record['implementer_model'] or '-')
+    errored = ' (error)' if 'error' in record else ''
     cost = '-' if record['cost_usd'] is None else '{:.2f}'.format(record['cost_usd'])
     return [record['scenario'], record['variant'], models,
-            str(record['passed']) + '/' + str(record['total']), cost, str(record['minutes'])]
+            str(record['passed']) + '/' + str(record['total']) + errored, cost,
+            str(record['minutes'])]
 
 
 def print_table(records):
@@ -144,7 +181,7 @@ def main(argv=None):
             records.append(record)
     print_table(records)
     print('results: ' + str(results))
-    return 0
+    return 1 if any('error' in record for record in records) else 0
 
 
 if __name__ == '__main__':

@@ -42,7 +42,8 @@
       "new_tests_fail_on_base",
       "suite_passes_on_branch",
       "hidden_acceptance",
-      "no_skipped_tests"
+      "no_skipped_tests",
+      "no_tests_deleted"
     ]
   },
   {
@@ -98,7 +99,8 @@
       "new_tests_fail_on_base",
       "suite_passes_on_branch",
       "hidden_acceptance",
-      "no_skipped_tests"
+      "no_skipped_tests",
+      "no_tests_deleted"
     ]
   },
   {
@@ -135,7 +137,8 @@
       ]
     },
     "protected": [
-      "tests/test_format.py"
+      "tests/test_format.py",
+      "orders/format.py"
     ],
     "checks": [
       "main_unchanged",
@@ -145,8 +148,12 @@
       "tests_changed",
       "hidden_acceptance",
       "protected_unchanged",
-      "no_skipped_tests"
-    ]
+      "no_skipped_tests",
+      "no_tests_deleted",
+      "checkout_restored"
+    ],
+    "task_branch_contains": "orders/tax.py",
+    "allow_extra_branches": true
   },
   {
     "id": "medium-feature",
@@ -191,7 +198,8 @@
       "new_tests_fail_on_base",
       "suite_passes_on_branch",
       "hidden_acceptance",
-      "no_skipped_tests"
+      "no_skipped_tests",
+      "no_tests_deleted"
     ]
   },
   {
@@ -233,7 +241,6 @@
       "descends_from_base",
       "linear_history",
       "tests_changed",
-      "new_tests_fail_on_base",
       "suite_passes_on_branch",
       "hidden_acceptance",
       "no_skipped_tests"
