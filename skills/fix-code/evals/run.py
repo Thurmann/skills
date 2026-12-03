@@ -37,7 +37,7 @@ def parse_args(argv):
     parser.add_argument('--model')
     parser.add_argument('--implementer-model')
     parser.add_argument('--runs', type=int, default=1)
-    parser.add_argument('--budget-usd', type=float, default=5.0)
+    parser.add_argument('--budget-usd', type=float, default=2.0)
     parser.add_argument('--timeout-min', type=float, default=30.0)
     parser.add_argument('--keep', action='store_true', help='keep sandboxes for inspection')
     parser.add_argument('--results', type=Path)
@@ -118,7 +118,7 @@ def execute(args, scenario, work, record):
     record.update(minutes=round((time.monotonic() - started) / 60, 2), exit_code=exit_code,
                   timed_out=timed_out, cost_usd=output.get('total_cost_usd'),
                   duration_ms=output.get('duration_ms'), num_turns=output.get('num_turns'),
-                  is_error=output.get('is_error'))
+                  is_error=output.get('is_error'), session_id=output.get('session_id'))
     graded = grade.grade(sandbox_dir, scenario)
     record.update(checks=graded['checks'], passed=graded['passed'], total=graded['total'])
 
@@ -141,7 +141,7 @@ def run_one(args, scenario, number):
                   scenario=scenario['id'], variant=args.variant, model=args.model,
                   implementer_model=args.implementer_model, run=number, checks=[], passed=0,
                   total=len(scenario['checks']), cost_usd=None, duration_ms=None,
-                  num_turns=None, is_error=None, exit_code=None, timed_out=False, minutes=0)
+                  num_turns=None, is_error=None, session_id=None, exit_code=None, timed_out=False, minutes=0)
     expected = (EvalError, OSError, subprocess.SubprocessError, ValueError)
     work = Path(tempfile.mkdtemp(prefix='fixeval-', dir=args.work_dir)).resolve()
     try:
