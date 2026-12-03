@@ -51,10 +51,14 @@ def agents_of(ctx):
     return transcripts.subagents(path, session), path
 
 
+NEGATION = re.compile(r"\b(no|not|without|never|didn't|did not)\b[^.\n]{0,15}$", re.IGNORECASE)
+
+
 def mode_in(text):
     """The mode a report states: a later escalation, else its first statement."""
     escalations = [(match.start(), next(group for group in match.groups() if group))
-                   for match in ESCALATION.finditer(text)]
+                   for match in ESCALATION.finditer(text)
+                   if not NEGATION.search(text[max(0, match.start() - 25):match.start()])]
     if escalations:
         return max(escalations)[1].lower()
     for pattern in (LABELLED, SUFFIXED):
