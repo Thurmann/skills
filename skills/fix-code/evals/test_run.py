@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -43,6 +44,14 @@ child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],
                          stderr=subprocess.DEVNULL)
 open(os.environ['FAKE_CLAUDE_LOG'], 'w').write(str(child.pid))
 time.sleep(60)
+'''
+BACKGROUND_CLAUDE = '''#!/usr/bin/env python3
+import os, subprocess, sys
+child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+open(os.environ['FAKE_CLAUDE_LOG'], 'w').write(str(child.pid))
+print('{}')
 '''
 SABOTAGING_CLAUDE = '''#!/usr/bin/env python3
 import os
@@ -198,6 +207,46 @@ class RunTests(unittest.TestCase):
                 break
             time.sleep(0.05)
         self.assertFalse(self.alive(pid))
+
+    def assert_dies(self, pid):
+        self.addCleanup(self.kill_quietly, pid)
+        for _ in range(40):
+            if not self.alive(pid):
+                return
+            time.sleep(0.05)
+        self.fail('process ' + str(pid) + ' is still running')
+
+    def wait_for_pid_log(self):
+        for _ in range(100):
+            if self.log.exists() and self.log.read_text():
+                return int(self.log.read_text())
+            time.sleep(0.05)
+        self.fail('fake claude did not start')
+
+    def test_background_children_do_not_outlive_a_finished_run(self):
+        self.install(BACKGROUND_CLAUDE)
+        self.invoke('--confirm-bypass')
+        self.assert_dies(int(self.log.read_text()))
+
+    def test_interrupt_kills_claude_and_its_children_and_cleans_up(self):
+        self.install(HANGING_CLAUDE)
+        test = self
+
+        def interrupt(process, *args, **kwargs):
+            test.wait_for_pid_log()
+            raise KeyboardInterrupt
+
+        with mock.patch.object(subprocess.Popen, 'communicate', interrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.invoke('--confirm-bypass')
+        self.assert_dies(int(self.log.read_text()))
+        self.assertEqual(list((self.root / 'work').iterdir()), [])
+
+    def test_unexpected_exception_propagates_after_cleanup(self):
+        with mock.patch.object(subprocess.Popen, 'communicate', side_effect=KeyError('boom')):
+            with self.assertRaises(KeyError):
+                self.invoke('--confirm-bypass')
+        self.assertEqual(list((self.root / 'work').iterdir()), [])
 
     @staticmethod
     def alive(pid):
