@@ -37,4 +37,4 @@ Exceeding the target is acceptable when splitting would hurt clarity (for exampl
 
 ## Conventions brief (Medium and Advanced)
 
-Before implementation, the coordinator (Medium) or the architect (Advanced) inspects the existing codebase and writes a short conventions brief into the plan: the enforced tools and their settings, the naming and layout patterns in the areas being changed, the test framework and test style, and where the clean code standards above will apply over existing habits. Every tester and implementer brief includes it. In Simple mode, the single agent glances at neighboring code and applies the same precedence without a brief.
+Before implementation, the coordinator (Medium and Advanced) inspects the existing codebase and writes a short conventions brief into the plan: the enforced tools and their settings, the naming and layout patterns in the areas being changed, the test framework and test style, and where the clean code standards above will apply over existing habits. Every tester and implementer brief includes it. In Simple mode, the single agent glances at neighboring code and applies the same precedence without a brief.
