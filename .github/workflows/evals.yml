@@ -1,0 +1,142 @@
+name: fix-code evals
+
+# Manual only: evals call the real claude CLI and spend API budget.
+on:
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: Comma-separated scenario ids, or all
+        type: string
+        default: all
+      variant:
+        description: Which variant to run
+        type: choice
+        options: [skill, baseline, both]
+        default: skill
+      model:
+        description: Model for claude (empty for the default)
+        type: string
+        default: ''
+      implementer_model:
+        description: Implementer model for the skill (empty for the default)
+        type: string
+        default: ''
+      runs:
+        description: Runs per scenario and variant
+        type: string
+        default: '1'
+      budget_usd:
+        description: Budget cap per run in USD
+        type: string
+        default: '2'
+      claude_code_version:
+        description: Version of @anthropic-ai/claude-code to install
+        type: string
+        default: latest
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fix-code-evals
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - id: matrix
+        env:
+          SCENARIOS: ${{ inputs.scenarios }}
+          VARIANT: ${{ inputs.variant }}
+          RUNS: ${{ inputs.runs }}
+          BUDGET_USD: ${{ inputs.budget_usd }}
+        run: |
+          matrix=$(python3 skills/fix-code/evals/local.py --matrix --scenarios "$SCENARIOS" \
+            --variant "$VARIANT" --runs "$RUNS" --budget-usd "$BUDGET_USD")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  eval:
+    name: Eval (${{ matrix.scenario }}, ${{ matrix.variant }})
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      # No persisted credentials: the agent runs with bypassed permissions and must not
+      # get a token that can push.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install claude
+        env:
+          CLAUDE_CODE_VERSION: ${{ inputs.claude_code_version }}
+        run: npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+      - name: Configure git identity
+        run: |
+          git config --global user.name "fix-code evals"
+          git config --global user.email "evals@example.invalid"
+      - name: Run eval
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SCENARIO: ${{ matrix.scenario }}
+          VARIANT: ${{ matrix.variant }}
+          RUNS: ${{ inputs.runs }}
+          BUDGET_USD: ${{ inputs.budget_usd }}
+          MODEL: ${{ inputs.model }}
+          IMPLEMENTER_MODEL: ${{ inputs.implementer_model }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::The ANTHROPIC_API_KEY repository secret is empty or missing."
+            exit 1
+          fi
+          optional=()
+          if [ -n "$MODEL" ]; then optional+=(--model "$MODEL"); fi
+          if [ -n "$IMPLEMENTER_MODEL" ]; then optional+=(--implementer-model "$IMPLEMENTER_MODEL"); fi
+          python3 skills/fix-code/evals/run.py --confirm-bypass --scenario "$SCENARIO" \
+            --variant "$VARIANT" --runs "$RUNS" --budget-usd "$BUDGET_USD" "${optional[@]}" \
+            --results "results/${SCENARIO}-${VARIANT}.jsonl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-${{ matrix.scenario }}-${{ matrix.variant }}
+          path: results/
+          if-no-files-found: ignore
+
+  summary:
+    name: Summary
+    needs: eval
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: eval-*
+          path: results
+          merge-multiple: true
+      - name: Summarize
+        run: python3 skills/fix-code/evals/summarize.py results >> "$GITHUB_STEP_SUMMARY"
