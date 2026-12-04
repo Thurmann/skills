@@ -15,8 +15,9 @@ refuses to start without `--confirm-bypass`. Know what that means:
   sandbox. `--worktrees-root` only tells the cleanup where to look; it does not move them.
 - Your installed `fix-code` skill stays visible beside `fixeval:fix-code`, so the agent may use
   either. Keep that in mind when you compare results.
-- Unconfirmed: whether the plugin loader follows the symlinked skill directory. If the skill
-  variant does not seem to load, pass `--copy-skill` to copy the skill into the plugin.
+- The skill is copied into a throwaway plugin for each batch. It is not symlinked, because
+  Claude Code does not load a plugin skill whose directory is a symlink; a run against a
+  symlink silently gets no `fixeval:fix-code` and falls back to the installed skill or none.
 
 The unit tests (`test_*.py`) are offline and make no model calls.
 
@@ -38,7 +39,7 @@ python3 skills/fix-code/evals/local.py --model opus --implementer-model haiku --
 Options: `--scenario ID` (repeatable) and `--scenarios a,b` (default all; unknown ids exit 2 and
 list the valid ones), `--variant skill|baseline|both`, `--model`, `--implementer-model`,
 `--runs N` (1 to 10), `--budget-usd X` (above 0, at most 50, finite; default 2),
-`--timeout-min`, `--keep`, `--copy-skill`. `run.py` applies the same caps.
+`--timeout-min`, `--keep`. `run.py` applies the same caps.
 `local.py --matrix` prints the GitHub Actions matrix JSON for the selection (used by the
 workflow).
 

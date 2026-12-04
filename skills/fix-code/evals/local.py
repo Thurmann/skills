@@ -36,7 +36,6 @@ def parse_args(argv):
                         help='per-run budget cap, 0 to 50 (default 2.0)')
     parser.add_argument('--timeout-min', type=minutes)
     parser.add_argument('--keep', action='store_true')
-    parser.add_argument('--copy-skill', action='store_true')
     parser.add_argument('--results', help='results file (default: a timestamped file)')
     parser.add_argument('--claude-bin', help='claude executable (for tests)')
     parser.add_argument('--matrix', action='store_true',
@@ -77,7 +76,7 @@ def run_argv(args, ids, variant):
                         ('--claude-bin', args.claude_bin)):
         if value is not None:
             argv += [flag, str(value)]
-    return argv + (['--keep'] if args.keep else []) + (['--copy-skill'] if args.copy_skill else [])
+    return argv + (['--keep'] if args.keep else [])
 
 
 def command_line(argv):
