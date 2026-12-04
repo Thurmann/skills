@@ -82,4 +82,4 @@ These rules are non-negotiable; only an explicit human instruction may relax one
 
 - Escalation to a higher mode is always allowed. Announce it with the trigger and continue on the same branch; work already done must satisfy the new mode's review rules. If the task is still in place, commit and `relocate` to a worktree first, for Medium as well as Advanced (an escalation trigger counts as "bigger than predicted" under the Medium workspace rule). On escalation to Advanced, create the progress directory and put the plan, extended by the coordinator, in its `plan.md` before further edits.
 - Never downgrade automatically. Only an explicit human instruction can lower the mode.
-- The final report states the precheck result, any escalation and its trigger, and whether a reviewer ran and why.
+- The final report names the final mode in a `Mode: <mode>` line (see the report step in SKILL.md) and states the precheck result, any escalation and its trigger, and whether a reviewer ran and why.
