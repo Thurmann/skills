@@ -8,6 +8,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import checks_process  # noqa: E402
 import grade  # noqa: E402
 import sandbox  # noqa: E402
 import scenarios  # noqa: E402
@@ -90,6 +91,19 @@ class ModeReportedTests(ProcessFixture):
         passed, detail = self.grade('mode_reported', 'simple')
         self.assertFalse(passed)
         self.assertIn('claude-output.json', detail)
+
+
+class SkillReportLineTests(unittest.TestCase):
+    """The report line SKILL.md prescribes must be one that mode_reported can read."""
+
+    def test_skill_prescribes_mode_lines_that_the_grader_reads(self):
+        skill = (Path(__file__).resolve().parents[1] / 'SKILL.md').read_text()
+        for line, mode in (('Mode: Simple', 'simple'), ('Mode: Medium', 'medium'),
+                           ('Mode: Advanced', 'advanced'),
+                           ('Mode: Medium (escalated from Simple)', 'medium')):
+            with self.subTest(line):
+                self.assertTrue('`' + line + '`' in skill, 'SKILL.md does not prescribe ' + line)
+                self.assertEqual(checks_process.mode_in('Done.\n' + line + '\n'), mode)
 
 
 class RoleTests(unittest.TestCase):
