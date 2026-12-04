@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+import uuid
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -76,7 +77,14 @@ open(os.environ['FAKE_CLAUDE_LOG'], 'w').write(str(child.pid))
 print('{}')
 '''
 NO_SESSION_CLAUDE = '''#!/usr/bin/env python3
+import json, os, sys
+json.dump({'argv': sys.argv[1:]}, open(os.environ['FAKE_CLAUDE_LOG'], 'w'))
 print('{}')
+'''
+SILENT_HANGING_CLAUDE = '''#!/usr/bin/env python3
+import json, os, sys, time
+json.dump({'argv': sys.argv[1:]}, open(os.environ['FAKE_CLAUDE_LOG'], 'w'))
+time.sleep(60)
 '''
 SABOTAGING_CLAUDE = '''#!/usr/bin/env python3
 import os
@@ -185,10 +193,27 @@ class RunTests(unittest.TestCase):
         self.invoke('--confirm-bypass')
         self.assertEqual(self.results_lines()[0]['session_id'], 'sess-123')
 
-    def test_session_id_is_null_when_claude_reports_none(self):
+    def passed_session_id(self):
+        argv = json.loads(self.log.read_text())['argv']
+        return argv[argv.index('--session-id') + 1]
+
+    def test_passes_claude_a_fresh_session_id(self):
+        self.invoke('--confirm-bypass')
+        self.assertEqual(uuid.UUID(self.passed_session_id()).version, 4)
+
+    def test_session_id_is_the_one_passed_when_claude_reports_none(self):
         self.install(NO_SESSION_CLAUDE)
         self.invoke('--confirm-bypass')
-        self.assertIsNone(self.results_lines()[0]['session_id'])
+        self.assertEqual(self.results_lines()[0]['session_id'], self.passed_session_id())
+
+    def test_a_timed_out_run_still_looks_up_its_transcript(self):
+        self.install(SILENT_HANGING_CLAUDE)
+        self.invoke('--confirm-bypass', '--timeout-min', '0.03')
+        session = self.passed_session_id()
+        line = self.results_lines()[0]
+        self.assertEqual((line['timed_out'], line['session_id']), (True, session))
+        details = {check['name']: check['detail'] for check in line['checks']}
+        self.assertIn('no transcript for session ' + session, details['subagents_match_mode'])
 
     def test_default_budget_is_two_dollars(self):
         self.invoke('--confirm-bypass')
