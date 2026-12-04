@@ -30,7 +30,7 @@ plugin = sys.argv[sys.argv.index('--plugin-dir') + 1] if '--plugin-dir' in sys.a
 log = {'argv': sys.argv[1:], 'cwd': os.getcwd()}
 if plugin:
     log['plugin_json'] = json.load(open(plugin + '/.claude-plugin/plugin.json'))
-    log['skill_link'] = os.path.realpath(plugin + '/skills/fix-code')
+    log['skill_md'] = open(plugin + '/skills/fix-code/SKILL.md').read()
     log['skill_is_link'] = os.path.islink(plugin + '/skills/fix-code')
     log['has_skill_md'] = os.path.isfile(plugin + '/skills/fix-code/SKILL.md')
 json.dump(log, open(os.environ['FAKE_CLAUDE_LOG'], 'w'))
@@ -169,7 +169,8 @@ class RunTests(unittest.TestCase):
         log = json.loads(self.log.read_text())
         self.assertEqual(log['plugin_json'], {'name': 'fixeval', 'version': '0.0.0',
                                               'description': 'fix-code under evaluation'})
-        self.assertEqual(Path(log['skill_link']), Path(run.__file__).resolve().parents[1])
+        skill_md = Path(run.__file__).resolve().parents[1] / 'SKILL.md'
+        self.assertEqual(log['skill_md'], skill_md.read_text())
         self.assertTrue(log['argv'][1].startswith('/fixeval:fix-code '))
         self.assertTrue(Path(log['cwd']).name.startswith('fixeval-simple-bug-'))
         line = json.loads(self.results.read_text())
@@ -296,15 +297,12 @@ class RunTests(unittest.TestCase):
         self.invoke('--confirm-bypass', '--runs', '2')
         self.assertEqual(len(self.results.read_text().splitlines()), 2)
 
-    def test_copy_skill_copies_the_skill_into_the_plugin_instead_of_linking(self):
-        self.invoke('--confirm-bypass', '--copy-skill')
+    def test_copies_the_skill_into_the_plugin_instead_of_linking(self):
+        # Claude Code does not load a plugin skill whose directory is a symlink.
+        self.invoke('--confirm-bypass')
         log = json.loads(self.log.read_text())
         self.assertFalse(log['skill_is_link'])
         self.assertTrue(log['has_skill_md'])
-
-    def test_default_links_the_skill_into_the_plugin(self):
-        self.invoke('--confirm-bypass')
-        self.assertTrue(json.loads(self.log.read_text())['skill_is_link'])
 
     def test_missing_claude_binary_is_recorded_and_the_batch_continues(self):
         code, out, _ = self.invoke('--confirm-bypass', '--runs', '2', '--claude-bin',

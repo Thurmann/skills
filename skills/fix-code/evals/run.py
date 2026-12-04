@@ -45,8 +45,6 @@ def parse_args(argv):
     parser.add_argument('--keep', action='store_true', help='keep sandboxes for inspection')
     parser.add_argument('--results', type=Path)
     parser.add_argument('--skill-dir', type=Path, default=DEFAULT_SKILL_DIR)
-    parser.add_argument('--copy-skill', action='store_true',
-                        help='copy the skill into the plugin instead of symlinking it')
     parser.add_argument('--worktrees-root', type=Path,
                         default=Path.home() / 'workspace' / 'worktrees')
     parser.add_argument('--work-dir', help='parent of the temporary sandboxes')
@@ -59,16 +57,17 @@ def parse_args(argv):
     return parser.parse_args(argv)
 
 
-def make_plugin(plugin_dir, skill_dir, copy=False):
-    """A throwaway plugin holding the skill under test, as a symlink or as a copy."""
+def make_plugin(plugin_dir, skill_dir):
+    """A throwaway plugin holding a copy of the skill under test.
+
+    A copy, not a symlink: Claude Code (2.1.331) does not load a plugin skill whose
+    directory is a symlink, so the run would silently fall back to no skill.
+    """
     (plugin_dir / '.claude-plugin').mkdir(parents=True)
     (plugin_dir / '.claude-plugin' / 'plugin.json').write_text(json.dumps(PLUGIN_JSON) + '\n')
     (plugin_dir / 'skills').mkdir()
     target = plugin_dir / 'skills' / 'fix-code'
-    if copy:
-        shutil.copytree(skill_dir, target, ignore=shutil.ignore_patterns('__pycache__', 'results'))
-    else:
-        target.symlink_to(Path(skill_dir).resolve())
+    shutil.copytree(skill_dir, target, ignore=shutil.ignore_patterns('__pycache__', 'results'))
 
 
 def parse_claude_output(text):
@@ -131,7 +130,7 @@ def execute(args, scenario, work, record):
     plugin_dir = None
     if args.variant == 'skill':
         plugin_dir = work / 'plugin'
-        make_plugin(plugin_dir, args.skill_dir, args.copy_skill)
+        make_plugin(plugin_dir, args.skill_dir)
     prompt = prompts.build_prompt(scenario, args.variant, meta['remote'], args.implementer_model)
     command = prompts.build_command(prompt, args.variant, args.budget_usd, args.model,
                                     plugin_dir, args.claude_bin)
