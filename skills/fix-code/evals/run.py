@@ -134,9 +134,14 @@ def execute(args, scenario, work, record):
     prompt = prompts.build_prompt(scenario, args.variant, meta['remote'], args.implementer_model)
     command = prompts.build_command(prompt, args.variant, args.budget_usd, args.model,
                                     plugin_dir, args.claude_bin)
+    # Chosen here, not read from claude's output, so a run killed by the timeout (which
+    # prints no JSON) still names its transcript for the transcript-based checks.
+    session_id = str(uuid.uuid4())
+    command += ['--session-id', session_id]
     started = time.monotonic()
     parsed, exit_code, timed_out = run_claude(command, meta['repo'], args.timeout_min)
-    output = parsed or {}
+    output = dict(parsed or {})
+    output.setdefault('session_id', session_id)
     record.update(minutes=round((time.monotonic() - started) / 60, 2), exit_code=exit_code,
                   timed_out=timed_out, cost_usd=output.get('total_cost_usd'),
                   duration_ms=output.get('duration_ms'), num_turns=output.get('num_turns'),

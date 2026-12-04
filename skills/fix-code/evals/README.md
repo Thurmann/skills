@@ -56,8 +56,10 @@ batch continues; the exit status is 1 if any run errored. Each run appends one J
 `results/<timestamp>.jsonl` (git-ignored) and a summary table is printed. Grade a kept sandbox
 again with `python3 skills/fix-code/evals/grade.py DIR`.
 
-Each record holds claude's `session_id` (when it reported one), so you can find the transcript
-behind a score: it lives under `~/.claude/projects/<sandbox-path-slug>/`, where the slug is
+`run.py` picks each run's session id and passes it with `claude --session-id`, so every record
+holds a `session_id`, even a run killed by the timeout (which prints no JSON); its
+transcript-based checks still run. Use it to find the transcript behind a score: it lives
+under `~/.claude/projects/<sandbox-path-slug>/`, where the slug is
 the sandbox path with non-alphanumeric characters replaced by `-`.
 
 Each record also holds claude's result `subtype` and `is_error`; `error_max_budget_usd` means
