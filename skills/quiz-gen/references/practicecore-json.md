@@ -53,6 +53,19 @@ PracticeCLI's `resources/example.json` and `resources/multi_answer_example.json`
 
 Use consistent lowercase mapping names. Leniency values are JSON strings, such as `"0.1"`; see [Leniency](#leniency). The top-level file shape remains `title`, `metadata`, and `data`; MultiAnswer and Match add mapping types and answer-key fields, not a new file envelope. Mixed question types may share a file.
 
+## Question text formatting
+
+The browser quiz renders a small, safe Markdown subset in the question text (the `baseline` or `question` that the prompt is built from). PracticeCLI shows the same text as-is, so use formatting only where it helps and keep it readable as plain text.
+
+- Line breaks: `\n` starts a new line; a blank line (`\n\n`) starts a new paragraph.
+- `**bold**` and `*italics*` (also `__bold__` and `_italics_`, but only at word edges, so `snake_case` stays literal). Markers need text right inside them, so `5 * 3` stays literal.
+- `` `inline code` `` and fenced code blocks (a line of three backticks before and after).
+- Bullet lists with `- ` and numbered lists with `1. ` at the start of a line, for example statements to judge or steps in order.
+- Raw HTML is shown as text. Headings, links, images, and tables are not supported.
+- A line that starts with a number, a period, and a space (`1905. `) becomes a numbered list; write `1905\. ` to keep it as text.
+- End the question with its instruction as the last sentence, such as “Select all that apply.” or “Velg alle som passer.”. The browser shows a trailing instruction (select, choose, pick, mark, tick, or check, or velg, merk, or kryss av, followed by all, any, or a count) as a muted hint under the question.
+- Do not add manual spacing between sentences: the player can turn on “Space out sentences” for that.
+
 ## Leniency
 
 Leniency only affects `SimpleAnswer` grading. It is ignored for `MultipleChoice`, `MultiAnswer`, and `Match`, which compare selected indexes or pairs.
