@@ -42,6 +42,7 @@ When using subagents, keep rankers independent of the generator, give all agents
 Before delivery:
 
 - Validate the JSON parses and matches the PracticeCore structure in the reference. Use the target version's `practicecore.ParseJSON` when available.
+- Confirm `metadata.question` is set (normally `%data.baseline%`), every placeholder in it is one listed under [Question template and placeholders](references/practicecore-json.md#question-template-and-placeholders), and no item has a per-item `question`.
 - Confirm every item has a non-empty stem, valid mapping key, recognized question type, and non-empty options: `answer` for `SimpleAnswer`, `MultipleChoice`, and `MultiAnswer`; `left` and `right` for `Match`.
 - For `MultipleChoice`, verify `correctChoice` is 1-based and points to exactly one correct answer.
 - For `MultiAnswer`, verify `correctChoices` is a non-empty array of unique integers in `1..len(answer)`, each option is non-blank, and the indexes identify every correct option and no distractors. Use `correctChoices`, not `correctChoice`.

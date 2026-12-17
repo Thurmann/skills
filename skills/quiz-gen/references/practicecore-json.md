@@ -49,9 +49,26 @@ PracticeCLI's `resources/example.json` and `resources/multi_answer_example.json`
 }
 ```
 
-`metadata.mappings` is an array of mapping names; an entry may append a mapping-specific leniency value using `name;leniency`. Each `data` item has a `baseline`, optional `question` and `leniency`, and a `mappings` object keyed by the names declared in metadata. A metadata question template can use `%data.baseline%`; a per-item `question` can override it.
+`metadata.mappings` is an array of mapping names; an entry may append a mapping-specific leniency value using `name;leniency`. Each `data` item has a `baseline`, an optional `leniency`, and a `mappings` object keyed by the names declared in metadata. Do not add a per-item `question`: the parser accepts the field, but the engine ignores it, so its text is never shown.
 
 Use consistent lowercase mapping names. Leniency values are JSON strings, such as `"0.1"`; see [Leniency](#leniency). The top-level file shape remains `title`, `metadata`, and `data`; MultiAnswer and Match add mapping types and answer-key fields, not a new file envelope. Mixed question types may share a file.
+
+## Question template and placeholders
+
+`metadata.question` is the template for every question in the file, filled in per item and mapping. Without it, the engine builds “Provide <mapping> relating to <baseline>”, adding “ given these choices:” for choice questions and a matching hint for `Match`.
+
+- When each item has its own wording, set `"question": "%data.baseline%"` and write the full question in each `baseline`. This is the default for generated quizzes.
+- When every item asks the same thing about a different value, put that wording in the template, such as `"What is the capital of %data.baseline%?"`, and keep `baseline` to the value. One item that needs different wording does not fit this form: switch the file to `%data.baseline%` instead.
+
+| Placeholder | Replaced with |
+| --- | --- |
+| `%data.baseline%` | the item's `baseline` |
+| `%metadata.baseline%` | the file's `metadata.baseline` (the baseline column's name, such as `English`) |
+| `%mapping%`, `%metadata.mapping[i]%` | the name of the mapping being asked |
+| `%metadata.mapping[0]%`, `%metadata.mapping[1]%`, … and `%mapping[0]%` | a mapping name by its position in `metadata.mappings` |
+| `%metadata.leniency%` | the file-wide leniency string |
+
+Placeholders are replaced before the question is formatted, so inserted values are read as Markdown too. The template can format them (`"What is the capital of **%data.baseline%**?"`), but a value containing `*`, `_`, a backtick, or `|` may render as formatting; escape those characters with a backslash in `baseline` when they must stay literal.
 
 ## Question text formatting
 
