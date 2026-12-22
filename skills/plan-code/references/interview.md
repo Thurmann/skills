@@ -38,6 +38,15 @@ Cover what applies; skip the rest.
 - Delivery split into repositories and PRs, and their dependencies.
 - fix-code mode hint per repository.
 
+## Who decides technical details
+
+For each candidate question, judge from the profile (and the prompt) whether the user likely has knowledge of that area. Product, scope, and behavior decisions are always the user's.
+
+- **Likely knowledge:** ask, always with a recommended answer. Example: a backend developer has a preferred backend stack, framework, and database, so ask with the familiar choice recommended.
+- **Unlikely knowledge:** do not ask. Decide with modern industry standards (well-supported current defaults, not novelty), unless the prompt explicitly says otherwise. Record each such choice in the plan as a decision marked "defaulted (industry standard)" with a one-line reason, and list these choices in the end-of-interview summary so the user can override any of them.
+- An explicit preference in the prompt always wins.
+- If the profile is silent on an area, treat it as "unlikely".
+
 ## Special cases
 
 - **Ungrillable questions** (how something should look or feel): say so, suggest a throwaway prototype, record the question as open, and do not keep rephrasing it.
@@ -47,4 +56,4 @@ Cover what applies; skip the rest.
 
 ## Done
 
-Done when the frontier is empty: every branch visited, every fact looked up, nothing silently assumed. Then summarize the decisions and ask the user to confirm the shared understanding before writing the plan.
+Done when the frontier is empty: every branch visited, every fact looked up, nothing silently assumed. Then summarize the decisions, listing the defaulted ones separately, and ask the user to confirm the shared understanding before writing the plan.

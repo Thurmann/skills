@@ -19,7 +19,7 @@ Everything lives under `~/.config/plan-code/` (the env var `PLAN_CODE_HOME` over
 
 ## Workflow
 
-0. **Profile.** If `profile.md` is missing, run the background check from [profile](references/profile.md): tell the user in one line what will be scanned, then do it. Otherwise read it silently; refresh it when it is older than 180 days or the user asks. Use it throughout: recommend the user's familiar stack by default, skip basics in strong areas, explain trade-offs more in areas the profile marks as new to them. The profile never overrides an explicit answer.
+0. **Profile.** If `profile.md` is missing, run the background check from [profile](references/profile.md): tell the user in one line what will be scanned, then do it. Otherwise read it silently; refresh it when it is older than 180 days or the user asks. Use it throughout: recommend the user's familiar stack by default, skip basics in strong areas, explain trade-offs more in areas the profile marks as new to them. The profile never overrides an explicit answer. It also gates which technical questions are asked at all (see "Who decides technical details" in [interview](references/interview.md)).
 1. **Frame.** Restate the goal in a few lines. Identify the repositories and components involved (local checkouts, remotes). Facts are the agent's job: dispatch a sub-agent with fresh context for codebase exploration and start its description with `research:`.
 2. **Interview** per [interview](references/interview.md) until the frontier is empty and the user confirms shared understanding.
 3. **Write the plan** in the format of [handoff](references/handoff.md), in a directory made by `pm.py new-plan`. Always save it, even when handing off.
@@ -28,11 +28,11 @@ Everything lives under `~/.config/plan-code/` (the env var `PLAN_CODE_HOME` over
 
 ## Resume
 
-`/plan-code` with a saved plan path or slug: read `plan.md` (and the instance statuses with `pm.py status`), then continue the interview or hand off.
+`/plan-code` with a saved plan path or slug: read `plan.md` (and the instance statuses with `pm.py status`), then continue the interview or hand off. To rerun a failed, timed-out, or stopped instance, see [handoff](references/handoff.md).
 
 ## Rules
 
-- Decisions belong to the user. Never answer an interview question yourself; look up facts, ask for decisions.
+- Decisions belong to the user. Never answer an interview question yourself; look up facts, ask for decisions. The one exception: technical details the user likely does not know are defaulted to industry standards and recorded in the plan for the user to override.
 - plan-code never edits, commits, or pushes, and never merges a pull request.
 - The profile stays local: never put it in PRs, commit messages, or briefs beyond the stack facts a brief needs.
 - Git rules belong to fix-code; delegate them, do not duplicate them.
