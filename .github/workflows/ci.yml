@@ -64,6 +64,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python skills/plan-code/scripts/test_pm.py
+      - run: python skills/plan-code/scripts/test_pm_stop.py
       - run: python skills/plan-code/scripts/test_profile_scan.py
 
   install-skills:
