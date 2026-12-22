@@ -309,6 +309,73 @@ class ProfileScanTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("--email", result.stderr)
 
+    # Review round R1 fixes.
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root ignores permissions")
+    def test_unreadable_directory_is_skipped(self) -> None:
+        a = self.repo("a")
+        self.commit(a, ADA, {"app.py": "print(1)\n"})
+        locked = self.repo("locked")
+        self.commit(locked, ADA, {"l.py": "l\n"})
+        locked.chmod(0o000)
+        self.addCleanup(locked.chmod, 0o755)
+        out = self.scan()
+        self.assertIn(real(a), self.repo_paths(out))
+
+    def test_no_root_uses_home_and_skips_privacy_folders(self) -> None:
+        code_repo = self.home / "code" / "c-repo"
+        for rel in ("Documents/d-repo", "Library/l-repo", "code/c-repo"):
+            path = self.home / rel
+            path.mkdir(parents=True)
+            self.git(path, "init", "-q", "-b", "main")
+            self.commit(path, ADA, {"f.py": "f\n"})
+        result = self.run_scan()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = json.loads(result.stdout)
+        self.assertEqual(self.repo_paths(out), [real(code_repo)])
+        self.assertEqual([real(r) for r in out["roots"]], [real(self.home)])
+
+    def test_kubectl_and_go_use_their_version_commands(self) -> None:
+        self.write_fake("kubectl", "import sys\n"
+                        "ARGS = sys.argv[1:]\n"
+                        "if ARGS == ['version', '--client']:\n"
+                        "    print('Client Version: v1.30.0')\n"
+                        "else:\n"
+                        "    sys.exit(1)\n")
+        self.write_fake("go", "import sys\n"
+                        "if sys.argv[1:] == ['version']:\n"
+                        "    print('go version go1.22.0 darwin/arm64')\n"
+                        "else:\n"
+                        "    sys.exit(1)\n")
+        out = self.scan()
+        self.assertEqual(out["toolchains"]["kubectl"], "Client Version: v1.30.0")
+        self.assertEqual(out["toolchains"]["go"], "go version go1.22.0 darwin/arm64")
+
+    def test_global_identity_found_from_broken_repo_cwd(self) -> None:
+        broken = self.tmp / "broken"
+        broken.mkdir()
+        (broken / ".git").write_text("gitdir: /nonexistent\n")
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "--root", str(self.root)],
+            cwd=broken, env=self.env, capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["identity"]["emails"], [ADA])
+
+    def test_run_leaves_no_pycache_next_to_script(self) -> None:
+        copy = self.tmp / "copy"
+        copy.mkdir()
+        for name in ("profile_scan.py", "profile_detect.py"):
+            shutil.copy2(SCRIPT.with_name(name), copy / name)
+        self.commit(self.repo("a"), ADA, {"app.py": "print(1)\n"})
+        env = {k: v for k, v in self.env.items() if k != "PYTHONDONTWRITEBYTECODE"}
+        result = subprocess.run(
+            [sys.executable, str(copy / "profile_scan.py"), "--root", str(self.root)],
+            env=env, capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((copy / "__pycache__").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
