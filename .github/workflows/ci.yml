@@ -55,6 +55,17 @@ jobs:
       - run: python skills/fix-code/evals/test_local.py
       - run: python skills/fix-code/evals/test_summarize.py
 
+  plan-code:
+    name: plan-code scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python skills/plan-code/scripts/test_pm.py
+      - run: python skills/plan-code/scripts/test_profile_scan.py
+
   install-skills:
     name: install-skills
     runs-on: ubuntu-latest
