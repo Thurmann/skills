@@ -8,9 +8,33 @@ A local profile of the user's coding background, used to tailor questions and re
 - Refresh when the file is older than 180 days (see `generated`) or the user asks.
 - The user may edit the file at any time. Keep their corrections on refresh.
 
-## Collect facts
+## Ask for consent first
 
-Tell the user in one line what will be scanned, then run (in a background-capable Bash call if it is slow):
+Never scan before the user agrees. Ask one question in the [interview](interview.md) format, alone in its round, naming what each option reads:
+
+- **Local and GitHub** (recommended): Git metadata and root-level manifests of the local repositories, installed toolchains, and the user's own GitHub profile and repository languages via their authenticated `gh`.
+- **Local only**: the same without GitHub (run the scan without `--github`).
+- **None**: nothing is scanned; build the profile from the self-report interview below.
+
+Record the choice as `scan` in the profile's front matter and reuse it on refresh without asking again, unless the user asks to change it. If the user picks a scan but `~/workspace` does not exist, ask which folders hold their code in the same round.
+
+## Self-report interview (scan "None")
+
+With no scan there is no evidence, so ask more. Use rounds of at most five questions in the interview format. The recommendation cannot come from evidence, so offer the common answer for the user's stated role and keep the question easy to answer with a level:
+
+1. Role and years: what they mainly do (frontend, backend, full stack, infra, data, mobile, other) and roughly how long they have written code.
+2. Level per area: strong, working, new, or none, for frontend, backend, infra/DevOps, data, mobile, and testing.
+3. Languages: the ones they can read and write without help, each with a level.
+4. Frameworks, databases, and cloud or hosting platforms they know well enough to choose between.
+5. Preferred stack per area they rated strong or working (the default to recommend later).
+6. Workflow preferences: testing habits, Git and review rules, editor, package managers.
+7. Areas they want explained in more depth, and areas where they want plan-code to just pick the standard.
+
+Mark every answer `confirmed`, since it came from the user. Skip follow-ups the earlier answers make irrelevant (no stack question for an area rated new or none).
+
+## Collect facts (scan "Local and GitHub" or "Local only")
+
+Run (in a background-capable Bash call if it is slow), with `--github` only for "Local and GitHub":
 
 ```
 python3 <skill>/scripts/profile_scan.py --github
@@ -29,6 +53,7 @@ Optionally add a few cheap local signals the scan lacks: editor or IDE config pr
 ```markdown
 ---
 generated: <YYYY-MM-DD>
+scan: <local-and-github | local | none>
 sources: <scan roots, GitHub yes/no, instruction files read>
 ---
 
@@ -62,7 +87,7 @@ Derive years from the earliest `first_authored` across repositories or the GitHu
 
 ## Confirm and save
 
-Code in the user's repositories or on GitHub shows exposure, not understanding: with AI assistants, people ship code in languages and frameworks they do not know well. So never set a level from the scan alone. Write every level from evidence as `inferred`, show a short summary, and ask one round in the [interview](interview.md) format where the user rates their own knowledge of each area and main language (the recommendation is the evidence's guess, worded so "yes" accepts it). Mark each rated level `confirmed`; keep levels the user skips as `inferred`. Also ask about preferences. Then save the file. Keep it local: never commit, upload, or paste it into PRs.
+Code in the user's repositories or on GitHub shows exposure, not understanding: with AI assistants, people ship code in languages and frameworks they do not know well. So never set a level from the scan alone. (With scan "None", the self-report interview already confirmed the levels: show the summary and save.) Write every level from evidence as `inferred`, show a short summary, and ask one round in the [interview](interview.md) format where the user rates their own knowledge of each area and main language (the recommendation is the evidence's guess, worded so "yes" accepts it). Mark each rated level `confirmed`; keep levels the user skips as `inferred`. Also ask about preferences. Then save the file. Keep it local: never commit, upload, or paste it into PRs.
 
 ## Use
 
