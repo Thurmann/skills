@@ -16,6 +16,8 @@ MAX_MANIFEST_BYTES = 512 * 1024
 TOOL_TIMEOUT_S = 5
 VERSION_ARGS = {"go": ["version"], "kubectl": ["version", "--client"]}
 GH_TIMEOUT_S = 60
+MACOS_JAVA_STUB = "/usr/bin/java"
+MACOS_JAVA_HOME = "/usr/libexec/java_home"
 TOOLS = (
     "python3", "node", "go", "rustc", "java", "ruby", "docker", "kubectl",
     "terraform", "dotnet", "swift", "gh",
@@ -186,9 +188,15 @@ def run(argv: list[str], timeout: float,
         return None
 
 
+def macos_jdk_installed() -> bool:
+    """macOS's /usr/bin/java stub opens an "install a JDK" dialog when none is installed."""
+    proc = run([MACOS_JAVA_HOME], TOOL_TIMEOUT_S)
+    return proc is not None and proc.returncode == 0
+
+
 def tool_version(tool: str) -> str | None:
     path = shutil.which(tool)
-    if path is None:
+    if path is None or (path == MACOS_JAVA_STUB and not macos_jdk_installed()):
         return None
     proc = run([path, *VERSION_ARGS.get(tool, ["--version"])], TOOL_TIMEOUT_S)
     if proc is None or proc.returncode != 0:

@@ -5,23 +5,23 @@ A local profile of the user's coding background, used to tailor questions and re
 ## When
 
 - First run, when `~/.config/plan-code/profile.md` does not exist.
-- Refresh when the file is older than 180 days (see `generated`) or the user asks.
+- Refresh when the file is older than 180 days (see `generated`) or the user asks. A due refresh first asks one line, worded so "yes" accepts: "Refresh your profile now (same scope: <saved scan choice>)?" (with `no-background`: "Still no coding background?"). Yes: rescan with the saved scope, keep every `confirmed` level, and ask one round only about areas or languages that are new or whose evidence changed notably. No: keep the profile and ask again in 30 days (set `refresh_after` in the front matter).
 - The user may edit the file at any time. Keep their corrections on refresh.
 
 ## Ask for consent first
 
-Never scan before the user agrees. Ask one question in the [interview](interview.md) format, alone in its round, naming what each option reads:
+Never scan before the user agrees. Ask one question in the [interview](interview.md) format, naming what each option reads. It is the only question in its round, except the folder question below:
 
-- **Local and GitHub** (recommended): Git metadata and root-level manifests of the local repositories, installed toolchains, and the user's own GitHub profile and repository languages via their authenticated `gh`.
+- **Local and GitHub** (recommended): Git metadata and root-level manifests of the local repositories, installed toolchains, workflow preferences in `~/.claude/CLAUDE.md` and `AGENTS.md`, which editor or IDE config folders exist, and the user's own GitHub profile and repository languages via their authenticated `gh`.
 - **Local only**: the same without GitHub (run the scan without `--github`).
 - **None**: nothing is scanned; build the profile from the self-report interview below.
 - **No coding background**: nothing is scanned and no further profile questions are asked. Save a minimal profile with `background: none` and every area and language at `none` (confirmed). In plans, every technical detail is then defaulted to industry standards, and questions stay about product, scope, and behavior, in plain language without jargon.
 
-Record the choice as `scan` in the profile's front matter and reuse it on refresh without asking again, unless the user asks to change it. If the user picks a scan but `~/workspace` does not exist, ask which folders hold their code in the same round.
+Record the choice as `scan` in the profile's front matter and reuse it on refresh without asking again, unless the user asks to change it. If `~/workspace` does not exist, ask in the same round which folders hold their code, in case the user picks a scan.
 
 ## Knowledge scale
 
-Every level uses one scale: **none, beginner, medium, advanced, expert**. The user may answer with 1-10 instead; map it as 1-2 beginner, 3-5 medium, 6-8 advanced, 9-10 expert (0 or "never used" is none), and store the word with the number, for example `advanced (7)`. State the scale, including the 1-10 option, in every question that asks for a level. `unknown` is only for areas nobody has rated yet.
+Every level uses one scale: **none, beginner, medium, advanced, expert**. The user may answer with 1-10 instead; map it as 1-3 beginner, 4-6 medium, 7-8 advanced, 9-10 expert (0 or "never used" is none), and store the word with the number, for example `advanced (7)`. State the scale, including the 1-10 option, in every question that asks for a level. `unknown` is only for areas nobody has rated yet.
 
 ## Self-report interview (scan "None")
 
@@ -51,7 +51,7 @@ Output is one JSON object: `generated_at`; `identity` (`name`, `emails`); `roots
 
 The scan reads only git metadata and root-level manifests (`package.json`, `pyproject.toml`, `requirements.txt`, `go.mod`, `Cargo.toml`, `pom.xml`, Gradle files, `Gemfile`, Docker and CI files). It never reads shell history, `.env` files, `.ssh`, credentials, keychains, or other file contents. Do not read them yourself either.
 
-Optionally add a few cheap local signals the scan lacks: editor or IDE config presence, workflow preferences in `~/.claude/CLAUDE.md` or `AGENTS.md` (such as Git rules), and package managers in use.
+With either Local option, add a few cheap local signals the scan lacks, all named in the consent question: editor or IDE config presence (not contents), workflow preferences in `~/.claude/CLAUDE.md` or `AGENTS.md` (such as Git rules), and package managers in use.
 
 ## Synthesize `profile.md`
 

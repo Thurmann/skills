@@ -26,10 +26,12 @@ from types import FrameType
 from typing import Any, BinaryIO, NamedTuple, NoReturn
 import uuid
 
+sys.dont_write_bytecode = True  # keep the installed skill folder free of __pycache__
+from pm_repo import pr_urls  # noqa: E402  (sibling module; the script's folder is on sys.path)
+
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
 PERMISSION_MODES = ("acceptEdits", "auto", "bypassPermissions", "dontAsk", "manual")
 PROMPT_PREFIX = "/fix-code mode=advanced\n\n"
-PR_RE = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 RESULT_LIMIT = 4000
 POLL_S = 0.2
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
@@ -153,17 +155,45 @@ def validate_run(args: argparse.Namespace) -> None:
         die(f"invalid --permission-mode {args.permission_mode!r}")
     if args.timeout_min < 1:
         die("--timeout-min must be at least 1")
+    if args.resume_session is not None and not is_uuid(args.resume_session):
+        die(f"invalid --resume-session {args.resume_session!r}: expected a session UUID")
     if is_running(plan_dir / "instances" / args.name / "status.json"):
         die(f"instance {args.name!r} is already running")
 
 
+def is_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(value)
+    except ValueError:
+        return False
+    return True
+
+
+def worktree_root(args: argparse.Namespace) -> Path:
+    """fix-code's worktree folder, outside the repo, so the child gets explicit access."""
+    root = Path(args.worktree_root).expanduser() if args.worktree_root \
+        else Path.home() / "workspace" / "worktrees"
+    root = root.absolute()
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def timeout_seconds(args: argparse.Namespace) -> int:
+    """--timeout-min, or PLAN_CODE_TIMEOUT_S (seconds) when set, which tests use."""
+    override = os.environ.get("PLAN_CODE_TIMEOUT_S", "")
+    return int(override) if override.isdigit() and int(override) > 0 else args.timeout_min * 60
+
+
 def build_command(args: argparse.Namespace, prompt: str, session_id: str) -> list[str]:
-    command = [
-        args.claude_bin, "-p", PROMPT_PREFIX + prompt,
-        "--permission-mode", args.permission_mode,
-        "--session-id", session_id,
-        "--output-format", "json",
-    ]
+    """A fresh fix-code run, or with --resume-session a continuation of that session."""
+    if args.resume_session:
+        start = ["-p", prompt, "--permission-mode", args.permission_mode,
+                 "--resume", session_id]
+    else:
+        start = ["-p", PROMPT_PREFIX + prompt, "--permission-mode", args.permission_mode,
+                 "--session-id", session_id]
+    command = [args.claude_bin, *start, "--output-format", "json",
+               "--add-dir", str(worktree_root(args))]
     if args.model:
         command += ["--model", args.model]
     return command
@@ -265,16 +295,23 @@ def final_state(outcome: Outcome, is_error: bool) -> str:
 
 
 def finish(status: dict[str, Any], instance: Path, outcome: Outcome) -> None:
+    repo = Path(status["repo"])
     raw = (instance / "output.json").read_text(encoding="utf-8", errors="replace")
     text, is_error = parse_output(raw)
     status.update(
         state=final_state(outcome, is_error),
         exit_code=outcome.exit_code,
         finished_at=utc_now(),
-        pr_urls=list(dict.fromkeys(PR_RE.findall(text))),
+        pr_urls=pr_urls(text, repo),
         result=text[:RESULT_LIMIT],
     )
     write_status(instance, status)
+
+
+def keep_previous(instance: Path) -> None:
+    """A rerun keeps the last status (session id, PR URLs) as status.prev.json."""
+    with contextlib.suppress(FileNotFoundError):
+        os.replace(instance / "status.json", instance / "status.prev.json")
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -284,7 +321,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     instance = plan_dir / "instances" / args.name
     instance.mkdir(parents=True, exist_ok=True)
     prompt = Path(args.brief).expanduser().read_text(encoding="utf-8")
-    session_id = str(uuid.uuid4())
+    session_id = args.resume_session or str(uuid.uuid4())
     command = build_command(args, prompt, session_id)
     status: dict[str, Any] = {
         "name": args.name,
@@ -298,8 +335,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     stop = StopFlag()
     previous = install_stop_handlers(stop)
     try:
+        keep_previous(instance)
         write_status(instance, status)
-        job = Job(command, repo, instance, status, args.timeout_min * 60, stop)
+        job = Job(command, repo, instance, status, timeout_seconds(args), stop)
         finish(status, instance, launch(job))
     finally:
         restore_handlers(previous)
@@ -308,9 +346,16 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 def load_statuses(plan_dir: Path) -> list[dict[str, Any]]:
-    paths = (plan_dir / "instances").glob("*/status.json")
-    ordered = sorted(paths, key=lambda path: path.parent.name)
-    return [display_status(path.parent) for path in ordered]
+    """Instances with a status.json, plus `pending` ones that have only a brief.md."""
+    root = plan_dir / "instances"
+    dirs = sorted(root.iterdir(), key=lambda path: path.name) if root.is_dir() else []
+    statuses = []
+    for instance in dirs:
+        if (instance / "status.json").exists():
+            statuses.append(display_status(instance))
+        elif (instance / "brief.md").is_file():
+            statuses.append({"name": instance.name, "state": "pending", "repo": "", "pr_urls": []})
+    return statuses
 
 
 def status_line(status: dict[str, Any]) -> str:
@@ -348,6 +393,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--permission-mode", default="auto")
     run.add_argument("--model")
     run.add_argument("--timeout-min", type=int, default=240)
+    run.add_argument("--resume-session")
+    run.add_argument("--worktree-root")
     run.set_defaults(func=cmd_run)
 
     status = sub.add_parser("status", help="list instance status in a plan directory")
