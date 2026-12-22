@@ -2,12 +2,9 @@
 """Project-manager helper for plan-code: create plan directories, run one headless fix-code
 instance per repo, and list instance status.
 
-Subcommands:
-  new-plan  create <root>/plans/<date>-<slug>/ and print its absolute path
-  run       run `claude -p` with the fix-code Advanced prompt in one repo, record its status
-  status    print the status of every instance in a plan directory
-
-Stdlib only. status.json is always replaced atomically, so readers never see a partial file.
+Subcommands: new-plan (create a plan dir), run (one `claude -p` fix-code instance in a
+repo, status recorded in instances/<name>/status.json), status (list instances).
+Stdlib only. status.json is replaced atomically, so readers never see a partial file.
 """
 
 from __future__ import annotations
@@ -24,7 +21,8 @@ import signal
 import subprocess
 import sys
 import tempfile
-from typing import Any, NoReturn
+from types import FrameType
+from typing import Any, NamedTuple, NoReturn
 import uuid
 
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
@@ -32,6 +30,17 @@ PERMISSION_MODES = ("acceptEdits", "auto", "bypassPermissions", "dontAsk", "manu
 PROMPT_PREFIX = "/fix-code mode=advanced\n\n"
 PR_RE = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 RESULT_LIMIT = 4000
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
+
+
+class StopRequested(Exception):
+    """Raised by the stop signal handler so the wait in launch() ends early."""
+
+
+class Outcome(NamedTuple):
+    exit_code: int | None
+    timed_out: bool
+    stopped: bool
 
 
 def die(message: str) -> NoReturn:
@@ -57,7 +66,6 @@ def make_unique_dir(parent: Path, base: str) -> Path:
         except FileExistsError:
             continue
         return (parent / name).absolute()
-    raise AssertionError("unreachable")
 
 
 def cmd_new_plan(args: argparse.Namespace) -> int:
@@ -73,11 +81,27 @@ def cmd_new_plan(args: argparse.Namespace) -> int:
     return 0
 
 
+def pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 def is_running(status_path: Path) -> bool:
     try:
-        return json.loads(status_path.read_text(encoding="utf-8")).get("state") == "running"
-    except (OSError, ValueError, AttributeError):
+        status = json.loads(status_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return False
+    if not isinstance(status, dict) or status.get("state") != "running":
+        return False
+    pid = status.get("runner_pid")
+    return isinstance(pid, int) and pid_alive(pid)
 
 
 def validate_run(args: argparse.Namespace) -> None:
@@ -115,7 +139,6 @@ def write_status(instance: Path, status: dict[str, Any]) -> None:
         "w", dir=instance, delete=False, encoding="utf-8", suffix=".tmp"
     ) as handle:
         json.dump(status, handle, indent=2)
-        handle.write("\n")
         tmp_name = handle.name
     os.replace(tmp_name, instance / "status.json")
 
@@ -126,24 +149,48 @@ def kill_group(proc: subprocess.Popen[bytes]) -> None:
     proc.wait()
 
 
-def launch(
-    command: list[str], repo: Path, instance: Path, timeout_s: int
-) -> tuple[int | None, bool]:
-    """Run the child in its own process group. Return (exit code or None, timed_out)."""
-    with (instance / "output.json").open("wb") as out, \
-            (instance / "stderr.log").open("wb") as err:
-        try:
-            proc = subprocess.Popen(
-                command, cwd=repo, stdout=out, stderr=err, start_new_session=True
-            )
-        except OSError as exc:
-            err.write(f"{exc}\n".encode("utf-8"))
-            return None, False
-        try:
-            return proc.wait(timeout=timeout_s), False
-        except subprocess.TimeoutExpired:
-            kill_group(proc)
-            return None, True
+def raise_stop(signum: int, frame: FrameType | None) -> None:
+    raise StopRequested(signum)
+
+
+def install_stop_handlers() -> dict[int, Any]:
+    return {sig: signal.signal(sig, raise_stop) for sig in STOP_SIGNALS}
+
+
+def restore_handlers(previous: dict[int, Any]) -> None:
+    for sig, handler in previous.items():
+        signal.signal(sig, handler if handler is not None else signal.SIG_DFL)
+
+
+def launch(command: list[str], repo: Path, instance: Path, timeout_s: int) -> Outcome:
+    """Run the child in its own process group and wait for it, a timeout or a stop signal."""
+    previous = install_stop_handlers()
+    try:
+        with (instance / "output.json").open("wb") as out, \
+                (instance / "stderr.log").open("wb") as err:
+            return run_child(command, repo, out, err, timeout_s)
+    finally:
+        restore_handlers(previous)
+
+
+def run_child(command: list[str], repo: Path, out: Any, err: Any, timeout_s: int) -> Outcome:
+    try:
+        proc = subprocess.Popen(
+            command, cwd=repo, stdout=out, stderr=err, start_new_session=True
+        )
+    except OSError as exc:
+        err.write(f"{exc}\n".encode("utf-8"))
+        return Outcome(None, False, False)
+    except StopRequested:
+        return Outcome(None, False, True)
+    try:
+        return Outcome(proc.wait(timeout=timeout_s), False, False)
+    except subprocess.TimeoutExpired:
+        kill_group(proc)
+        return Outcome(None, True, False)
+    except StopRequested:
+        kill_group(proc)
+        return Outcome(None, False, True)
 
 
 def parse_output(raw: str) -> tuple[str, bool]:
@@ -159,19 +206,20 @@ def parse_output(raw: str) -> tuple[str, bool]:
     return text, obj.get("is_error") is True
 
 
-def final_state(exit_code: int | None, timed_out: bool, is_error: bool) -> str:
-    if timed_out:
+def final_state(outcome: Outcome, is_error: bool) -> str:
+    if outcome.stopped:
+        return "stopped"
+    if outcome.timed_out:
         return "timed_out"
-    return "done" if exit_code == 0 and not is_error else "failed"
+    return "done" if outcome.exit_code == 0 and not is_error else "failed"
 
 
-def finish(status: dict[str, Any], instance: Path, outcome: tuple[int | None, bool]) -> None:
-    exit_code, timed_out = outcome
+def finish(status: dict[str, Any], instance: Path, outcome: Outcome) -> None:
     raw = (instance / "output.json").read_text(encoding="utf-8", errors="replace")
     text, is_error = parse_output(raw)
     status.update(
-        state=final_state(exit_code, timed_out, is_error),
-        exit_code=exit_code,
+        state=final_state(outcome, is_error),
+        exit_code=outcome.exit_code,
         finished_at=utc_now(),
         pr_urls=list(dict.fromkeys(PR_RE.findall(text))),
         result=text[:RESULT_LIMIT],
@@ -192,6 +240,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         "name": args.name,
         "repo": str(repo),
         "state": "running",
+        "runner_pid": os.getpid(),
         "session_id": session_id,
         "started_at": utc_now(),
         "command": command,
@@ -253,10 +302,6 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    return args.func(args)
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    parsed = build_parser().parse_args()
+    sys.exit(parsed.func(parsed))
