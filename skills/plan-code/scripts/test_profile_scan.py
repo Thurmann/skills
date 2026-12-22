@@ -108,8 +108,8 @@ class ProfileScanTest(unittest.TestCase):
         self.write_fake(
             "gh",
             "import sys\n"
-            f"USER = {json.dumps(json.dumps(user))!r}\n"
-            f"REPOS = {json.dumps(json.dumps(repos))!r}\n"
+            f"USER = {json.dumps(user)!r}\n"
+            f"REPOS = {json.dumps(repos)!r}\n"
             "ARGS = sys.argv[1:]\n"
             "if ARGS == ['--version']:\n"
             "    print('gh version 2.0.0')\n"
@@ -267,6 +267,41 @@ class ProfileScanTest(unittest.TestCase):
         result = self.run_scan("--root", str(self.tmp / "does-not-exist"))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["repos"], [])
+
+    def test_first_and_last_authored_dates(self) -> None:
+        p = self.repo("dates")
+        self.commit(p, ADA, {"a.py": "a\n"}, date="2023-05-06T10:00:00+00:00")
+        self.commit(p, ADA, {"b.py": "b\n"}, date="2025-03-04T10:00:00+00:00")
+        entry = self.repo_entry(self.scan(), "dates")
+        self.assertEqual(entry["first_authored"], "2023-05-06")
+        self.assertEqual(entry["last_authored"], "2025-03-04")
+
+    def test_repo_local_identity_used_without_global_or_email(self) -> None:
+        self.gitconfig.write_text("")
+        local = self.repo("local")
+        self.git(local, "config", "user.name", "Local Name")
+        self.git(local, "config", "user.email", "local@example.invalid")
+        self.commit(local, "local@example.invalid", {"l.py": "l\n"})
+        out = self.scan()
+        self.assertEqual(self.repo_paths(out), [real(local)])
+        self.assertEqual(out["identity"]["emails"], ["local@example.invalid"])
+        self.assertEqual(out["identity"]["name"], "Local Name")
+
+    def test_global_and_repo_local_emails_are_combined(self) -> None:
+        local = self.repo("local")
+        self.git(local, "config", "user.email", "LOCAL@example.invalid")
+        self.commit(local, "LOCAL@example.invalid", {"l.py": "l\n"})
+        out = self.scan()
+        self.assertEqual(out["identity"]["emails"], [ADA, "LOCAL@example.invalid"])
+        self.assertEqual(out["identity"]["name"], "Ada Dev")
+
+    def test_repo_local_email_duplicate_of_global_is_dropped(self) -> None:
+        self.gitconfig.write_text("[user]\n\tname = Ada Dev\n\temail = ADA@example.invalid\n")
+        local = self.repo("local")
+        self.git(local, "config", "user.email", "ada@example.invalid")
+        self.commit(local, ADA, {"l.py": "l\n"})
+        out = self.scan()
+        self.assertEqual(out["identity"]["emails"], ["ADA@example.invalid"])
 
     def test_no_identity_email_exits_2(self) -> None:
         self.gitconfig.write_text("")
