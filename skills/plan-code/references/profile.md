@@ -15,22 +15,27 @@ Never scan before the user agrees. Ask one question in the [interview](interview
 - **Local and GitHub** (recommended): Git metadata and root-level manifests of the local repositories, installed toolchains, and the user's own GitHub profile and repository languages via their authenticated `gh`.
 - **Local only**: the same without GitHub (run the scan without `--github`).
 - **None**: nothing is scanned; build the profile from the self-report interview below.
+- **No coding background**: nothing is scanned and no further profile questions are asked. Save a minimal profile with `background: none` and every area and language at `none` (confirmed). In plans, every technical detail is then defaulted to industry standards, and questions stay about product, scope, and behavior, in plain language without jargon.
 
 Record the choice as `scan` in the profile's front matter and reuse it on refresh without asking again, unless the user asks to change it. If the user picks a scan but `~/workspace` does not exist, ask which folders hold their code in the same round.
+
+## Knowledge scale
+
+Every level uses one scale: **none, beginner, medium, advanced, expert**. The user may answer with 1-10 instead; map it as 1-2 beginner, 3-5 medium, 6-8 advanced, 9-10 expert (0 or "never used" is none), and store the word with the number, for example `advanced (7)`. State the scale, including the 1-10 option, in every question that asks for a level. `unknown` is only for areas nobody has rated yet.
 
 ## Self-report interview (scan "None")
 
 With no scan there is no evidence, so ask more. Use rounds of at most five questions in the interview format. The recommendation cannot come from evidence, so offer the common answer for the user's stated role and keep the question easy to answer with a level:
 
 1. Role and years: what they mainly do (frontend, backend, full stack, infra, data, mobile, other) and roughly how long they have written code.
-2. Level per area: strong, working, new, or none, for frontend, backend, infra/DevOps, data, mobile, and testing.
-3. Languages: the ones they can read and write without help, each with a level.
+2. Level per area, on the knowledge scale, for frontend, backend, infra/DevOps, data, mobile, and testing.
+3. Languages: the ones they can read and write without help, each with a level on the knowledge scale.
 4. Frameworks, databases, and cloud or hosting platforms they know well enough to choose between.
-5. Preferred stack per area they rated strong or working (the default to recommend later).
+5. Preferred stack per area they rated medium or above (the default to recommend later).
 6. Workflow preferences: testing habits, Git and review rules, editor, package managers.
 7. Areas they want explained in more depth, and areas where they want plan-code to just pick the standard.
 
-Mark every answer `confirmed`, since it came from the user. Skip follow-ups the earlier answers make irrelevant (no stack question for an area rated new or none).
+Mark every answer `confirmed`, since it came from the user. Skip follow-ups the earlier answers make irrelevant (no stack question for an area rated none or beginner).
 
 ## Collect facts (scan "Local and GitHub" or "Local only")
 
@@ -53,7 +58,7 @@ Optionally add a few cheap local signals the scan lacks: editor or IDE config pr
 ```markdown
 ---
 generated: <YYYY-MM-DD>
-scan: <local-and-github | local | none>
+scan: <local-and-github | local | none | no-background>
 sources: <scan roots, GitHub yes/no, instruction files read>
 ---
 
@@ -63,7 +68,7 @@ sources: <scan roots, GitHub yes/no, instruction files read>
 <2-3 lines>
 
 ## Experience by area
-- Frontend: <strong | working | new | unknown> (<confirmed | inferred>) - <evidence: repos, commit counts, years>
+- Frontend: <none | beginner | medium | advanced | expert | unknown> (<confirmed | inferred>) - <evidence: repos, commit counts, years>
 - Backend: ...
 - Infra / DevOps: ...
 - Data: ...
@@ -87,8 +92,8 @@ Derive years from the earliest `first_authored` across repositories or the GitHu
 
 ## Confirm and save
 
-Code in the user's repositories or on GitHub shows exposure, not understanding: with AI assistants, people ship code in languages and frameworks they do not know well. So never set a level from the scan alone. (With scan "None", the self-report interview already confirmed the levels: show the summary and save.) Write every level from evidence as `inferred`, show a short summary, and ask one round in the [interview](interview.md) format where the user rates their own knowledge of each area and main language (the recommendation is the evidence's guess, worded so "yes" accepts it). Mark each rated level `confirmed`; keep levels the user skips as `inferred`. Also ask about preferences. Then save the file. Keep it local: never commit, upload, or paste it into PRs.
+Code in the user's repositories or on GitHub shows exposure, not understanding: with AI assistants, people ship code in languages and frameworks they do not know well. So never set a level from the scan alone. (With "No coding background", skip this. With scan "None", the self-report interview already confirmed the levels: show the summary and save.) Write every level from evidence as `inferred`, show a short summary, and ask one round in the [interview](interview.md) format where the user rates their own knowledge of each area and main language on the knowledge scale (the recommendation is the evidence's guess, worded so "yes" accepts it). Mark each rated level `confirmed`; keep levels the user skips as `inferred`. Also ask about preferences. Then save the file. Keep it local: never commit, upload, or paste it into PRs.
 
 ## Use
 
-As in SKILL.md step 0: recommend the familiar stack by default, skip basics in strong areas, explain trade-offs more where the user is new. An explicit answer always wins. The profile also gates technical questions: ask about areas the user confirmed as strong or working, and default areas that are new, unknown, or missing to industry standards, recorded in the plan. An `inferred` level is only a hint: confirm it with the user before relying on it (see [interview](interview.md)).
+As in SKILL.md step 0: recommend the familiar stack by default, skip basics in advanced and expert areas, explain trade-offs more at beginner level. An explicit answer always wins. The profile also gates technical questions: ask about areas the user confirmed as medium or above, and default areas at none, beginner, unknown, or missing to industry standards, recorded in the plan. An `inferred` level is only a hint: confirm it with the user before relying on it (see [interview](interview.md)).
