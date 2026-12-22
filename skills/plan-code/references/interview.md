@@ -44,8 +44,9 @@ For each candidate question, judge from the profile (and the prompt) whether the
 
 - **Likely knowledge:** ask, always with a recommended answer. Example: a backend developer has a preferred backend stack, framework, and database, so ask with the familiar choice recommended.
 - **Unlikely knowledge:** do not ask. Decide with modern industry standards (well-supported current defaults, not novelty), unless the prompt explicitly says otherwise. Record each such choice in the plan as a decision marked "defaulted (industry standard)" with a one-line reason, and list these choices in the end-of-interview summary so the user can override any of them.
+- Likely knowledge means a level the user confirmed as strong or working. Code in their repositories is not proof of understanding (it may be AI-written), so an `inferred` level alone is not enough: first ask one short confirmation question, for example "Your repositories contain Go. Are you comfortable choosing Go libraries and patterns yourself?", with a recommended answer. Save the answer in the profile (level marked `confirmed`, noted under "Corrections from the user") so it is not asked again. Batch these confirmations into the first round.
 - An explicit preference in the prompt always wins.
-- If the profile is silent on an area, treat it as "unlikely".
+- If the profile is silent on an area, or the user does not confirm a level, treat it as "unlikely".
 
 ## Special cases
 
