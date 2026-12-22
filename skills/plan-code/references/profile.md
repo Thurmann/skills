@@ -38,7 +38,7 @@ sources: <scan roots, GitHub yes/no, instruction files read>
 <2-3 lines>
 
 ## Experience by area
-- Frontend: <strong | working | new> - <evidence: repos, commit counts, years>
+- Frontend: <strong | working | new | unknown> (<confirmed | inferred>) - <evidence: repos, commit counts, years>
 - Backend: ...
 - Infra / DevOps: ...
 - Data: ...
@@ -46,7 +46,7 @@ sources: <scan roots, GitHub yes/no, instruction files read>
 - Testing: ...
 
 ## Languages
-<ranked, with rough weight>
+<ranked, with rough weight; each with a level and (confirmed | inferred), as above>
 
 ## Frameworks and tools
 ## Toolchains installed
@@ -62,8 +62,8 @@ Derive years from the earliest `first_authored` across repositories or the GitHu
 
 ## Confirm and save
 
-Show a short summary and ask one round in the [interview](interview.md) format to correct levels and preferences. Then save the file. Keep it local: never commit, upload, or paste it into PRs.
+Code in the user's repositories or on GitHub shows exposure, not understanding: with AI assistants, people ship code in languages and frameworks they do not know well. So never set a level from the scan alone. Write every level from evidence as `inferred`, show a short summary, and ask one round in the [interview](interview.md) format where the user rates their own knowledge of each area and main language (the recommendation is the evidence's guess, worded so "yes" accepts it). Mark each rated level `confirmed`; keep levels the user skips as `inferred`. Also ask about preferences. Then save the file. Keep it local: never commit, upload, or paste it into PRs.
 
 ## Use
 
-As in SKILL.md step 0: recommend the familiar stack by default, skip basics in strong areas, explain trade-offs more where the user is new. An explicit answer always wins. The profile also gates technical questions: ask about areas where the user is strong or working, and default areas that are new or missing from the profile to industry standards, recorded in the plan (see [interview](interview.md)).
+As in SKILL.md step 0: recommend the familiar stack by default, skip basics in strong areas, explain trade-offs more where the user is new. An explicit answer always wins. The profile also gates technical questions: ask about areas the user confirmed as strong or working, and default areas that are new, unknown, or missing to industry standards, recorded in the plan. An `inferred` level is only a hint: confirm it with the user before relying on it (see [interview](interview.md)).
