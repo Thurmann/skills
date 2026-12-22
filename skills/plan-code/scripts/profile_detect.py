@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import json
 import shutil
-from collections import Counter
 import subprocess
+from collections import Counter
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
 MAX_MANIFEST_BYTES = 512 * 1024
 TOOL_TIMEOUT_S = 5
+VERSION_ARGS = {"go": ["version"], "kubectl": ["version", "--client"]}
 GH_TIMEOUT_S = 60
 TOOLS = (
     "python3", "node", "go", "rustc", "java", "ruby", "docker", "kubectl",
@@ -113,8 +115,20 @@ def detect_frameworks(repo: Path) -> list[str]:
     return sorted(names)
 
 
+def safe_check(check: Callable[[], bool]) -> bool:
+    """Run a filesystem check; a path that cannot be read counts as False."""
+    try:
+        return check()
+    except OSError:
+        return False
+
+
+def _is_file(path: Path) -> bool:
+    return safe_check(path.is_file)
+
+
 def _read(path: Path) -> str:
-    if not path.is_file():
+    if not _is_file(path):
         return ""
     try:
         with path.open("rb") as handle:
@@ -147,7 +161,7 @@ def _text_rule_names(repo: Path) -> set[str]:
 
 
 def _marker_names(repo: Path) -> set[str]:
-    names = {name for filename, name in FILE_MARKERS.items() if (repo / filename).is_file()}
+    names = {name for filename, name in FILE_MARKERS.items() if _is_file(repo / filename)}
     if _has_match(repo, ("*.tf",)):
         names.add("Terraform")
     if _has_match(repo / ".github" / "workflows", ("*.yml", "*.yaml")):
@@ -156,15 +170,17 @@ def _marker_names(repo: Path) -> set[str]:
 
 
 def _has_match(directory: Path, patterns: tuple[str, ...]) -> bool:
-    return any(next(directory.glob(pattern), None) is not None for pattern in patterns)
+    return safe_check(lambda: any(
+        next(directory.glob(pattern), None) is not None for pattern in patterns))
 
 
-def run(argv: list[str], timeout: float) -> subprocess.CompletedProcess[str] | None:
-    """Run argv without a shell; return None when it cannot run or times out."""
+def run(argv: list[str], timeout: float,
+        cwd: Path | None = None) -> subprocess.CompletedProcess[str] | None:
+    """Run argv without a shell and without stdin; None when it cannot run or times out."""
     try:
         return subprocess.run(
             argv, capture_output=True, encoding="utf-8", errors="replace",
-            timeout=timeout, check=False,
+            timeout=timeout, check=False, stdin=subprocess.DEVNULL, cwd=cwd,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -174,8 +190,7 @@ def tool_version(tool: str) -> str | None:
     path = shutil.which(tool)
     if path is None:
         return None
-    arg = "version" if tool == "go" else "--version"
-    proc = run([path, arg], TOOL_TIMEOUT_S)
+    proc = run([path, *VERSION_ARGS.get(tool, ["--version"])], TOOL_TIMEOUT_S)
     if proc is None or proc.returncode != 0:
         return None
     lines = (proc.stdout + "\n" + proc.stderr).splitlines()
