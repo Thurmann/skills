@@ -58,6 +58,22 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
+STDIN_BODY = """
+import os
+import sys
+from pathlib import Path
+
+Path(os.environ["FAKE_CLAUDE_STDIN_FILE"]).write_text(sys.stdin.read())
+sys.stdout.write(os.environ.get("FAKE_CLAUDE_STDOUT", ""))
+"""
+
+
+def dead_pid() -> int:
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    child.wait()
+    return child.pid
+
+
 def wait_until(predicate, timeout: float = 10.0) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -309,7 +325,7 @@ class StopTest(RunBase):
         if self.child_pid is not None and pid_alive(self.child_pid):
             os.kill(self.child_pid, signal.SIGKILL)
 
-    def test_sigterm_stops_run_and_child(self) -> None:
+    def start_sleepy_run(self) -> None:
         env = dict(self.child_env, FAKE_CLAUDE_PID_FILE=str(self.pid_file))
         self.pm_proc = subprocess.Popen(
             [sys.executable, str(PM), "run", "--plan-dir", str(self.plan), "--name", "api",
@@ -319,27 +335,45 @@ class StopTest(RunBase):
         )
         self.assertTrue(wait_until(self.pid_file.exists), "fake claude did not start")
         self.child_pid = int(self.pid_file.read_text())
+        self.assertTrue(wait_until(self.running_with_runner), "status never showed runner_pid")
 
-        def running_with_runner() -> bool:
-            if not self.status_path().is_file():
-                return False
-            st = self.status()
-            return st.get("state") == "running" and st.get("runner_pid") == self.pm_proc.pid
+    def running_with_runner(self) -> bool:
+        if not self.status_path().is_file():
+            return False
+        st = self.status()
+        return st.get("state") == "running" and st.get("runner_pid") == self.pm_proc.pid
 
-        self.assertTrue(wait_until(running_with_runner), "status never showed runner_pid")
-
-        self.pm_proc.send_signal(signal.SIGTERM)
+    def stop_with(self, sig: signal.Signals) -> str:
+        self.pm_proc.send_signal(sig)
         stdout, stderr = self.pm_proc.communicate(timeout=10)
         self.assertEqual(self.pm_proc.returncode, 1, stderr)
-
         st = self.status()
         self.assertEqual(st["state"], "stopped")
         self.assertIsNone(st["exit_code"])
         self.assertTrue(st["finished_at"])
-        last = stdout.strip().splitlines()[-1]
-        self.assertEqual(json.loads(last)["state"], "stopped")
+        self.assertEqual(json.loads(stdout.strip().splitlines()[-1])["state"], "stopped")
         self.assertTrue(wait_until(lambda: not pid_alive(self.child_pid), timeout=5),
                         "fake claude is still alive after stop")
+        return stdout
+
+    def test_sigterm_stops_run_and_child(self) -> None:
+        self.start_sleepy_run()
+        self.stop_with(signal.SIGTERM)
+
+    def test_sigint_stops_run_and_child(self) -> None:
+        self.start_sleepy_run()
+        self.stop_with(signal.SIGINT)
+
+    def test_sighup_stops_run_and_child(self) -> None:
+        self.start_sleepy_run()
+        self.stop_with(signal.SIGHUP)
+
+    def test_running_status_records_child_pid(self) -> None:
+        self.start_sleepy_run()
+        self.assertTrue(wait_until(lambda: isinstance(self.status().get("child_pid"), int)),
+                        "status never showed child_pid")
+        self.assertEqual(self.status()["child_pid"], self.child_pid)
+        self.assertEqual(self.status()["state"], "running")
 
 
 class StatusTest(PmTestCase):
@@ -390,6 +424,112 @@ class StatusTest(PmTestCase):
         proc = self.pm("status", "--plan-dir", str(empty), "--json")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout), [])
+
+
+class ReviewRunTest(RunBase):
+    def test_timeout_min_zero_rejected(self) -> None:
+        proc = self.run_instance("--timeout-min", "0")
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        self.assertFalse(self.log.exists(), "fake claude must not be invoked")
+        self.assertFalse(self.status_path().exists(), "no status.json may be written")
+
+    def test_missing_claude_bin_marks_failed(self) -> None:
+        proc = self.run_instance(claude=self.tmp / "no-such-claude")
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        st = self.status()
+        self.assertEqual(st["state"], "failed")
+        self.assertIsNone(st["exit_code"])
+
+    def test_child_stdin_is_dev_null(self) -> None:
+        stdin_fake = self.make_fake_claude(STDIN_BODY, "fake-stdin")
+        seen = self.tmp / "stdin.txt"
+        env = dict(self.child_env, FAKE_CLAUDE_STDIN_FILE=str(seen))
+        proc = subprocess.Popen(
+            [sys.executable, str(PM), "run", "--plan-dir", str(self.plan), "--name", "api",
+             "--repo", str(self.repo), "--brief", str(self.brief),
+             "--claude-bin", str(stdin_fake)],
+            env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True,
+        )
+        _, stderr = proc.communicate("SHOULD-NOT-ARRIVE\n", timeout=30)
+        self.assertEqual(proc.returncode, 0, stderr)
+        self.assertTrue(seen.is_file(), "fake claude was not invoked")
+        self.assertEqual(seen.read_text(), "")
+
+
+class StaleStatusTest(PmTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.plan = self.tmp / "plan"
+        self.plan.mkdir()
+        self.repo = self.tmp / "ghost-repo"
+
+    def write_running(self, name: str, **extra: object) -> Path:
+        path = self.plan / "instances" / name / "status.json"
+        path.parent.mkdir(parents=True)
+        obj = {"name": name, "repo": str(self.repo), "state": "running", **extra}
+        path.write_text(json.dumps(obj))
+        return path
+
+    def test_dead_runner_pid_is_stale_in_plain_output(self) -> None:
+        path = self.write_running("ghost", runner_pid=dead_pid())
+        before = path.read_bytes()
+        proc = self.pm("status", "--plan-dir", str(self.plan))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.splitlines(), [f"ghost\tstale\t{self.repo}\t-"])
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_dead_runner_pid_is_stale_in_json_and_file_unchanged(self) -> None:
+        path = self.write_running("ghost", runner_pid=dead_pid())
+        before = path.read_bytes()
+        proc = self.pm("status", "--plan-dir", str(self.plan), "--json")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout)[0]["state"], "stale")
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_missing_runner_pid_is_stale(self) -> None:
+        path = self.write_running("ghost")
+        before = path.read_bytes()
+        plain = self.pm("status", "--plan-dir", str(self.plan))
+        self.assertEqual(plain.stdout.splitlines(), [f"ghost\tstale\t{self.repo}\t-"])
+        as_json = self.pm("status", "--plan-dir", str(self.plan), "--json")
+        self.assertEqual(json.loads(as_json.stdout)[0]["state"], "stale")
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_live_runner_pid_stays_running(self) -> None:
+        self.write_running("ghost", runner_pid=os.getpid())
+        proc = self.pm("status", "--plan-dir", str(self.plan))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.splitlines(), [f"ghost\trunning\t{self.repo}\t-"])
+
+
+class InvalidStatusTest(PmTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.plan = self.tmp / "plan"
+        (self.plan / "instances" / "broken").mkdir(parents=True)
+        (self.plan / "instances" / "broken" / "status.json").write_text("{not json")
+
+    def test_garbage_status_listed_as_invalid_plain(self) -> None:
+        proc = self.pm("status", "--plan-dir", str(self.plan))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.splitlines(), ["broken\tinvalid\t\t-"])
+
+    def test_garbage_status_listed_as_invalid_json(self) -> None:
+        proc = self.pm("status", "--plan-dir", str(self.plan), "--json")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        entries = json.loads(proc.stdout)
+        self.assertEqual(len(entries), 1, proc.stdout)
+        self.assertEqual(entries[0]["name"], "broken")
+        self.assertEqual(entries[0]["state"], "invalid")
+
+    def test_non_object_status_listed_as_invalid(self) -> None:
+        listy = self.plan / "instances" / "listy"
+        listy.mkdir(parents=True)
+        (listy / "status.json").write_text("[]")
+        proc = self.pm("status", "--plan-dir", str(self.plan))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("listy\tinvalid\t\t-", proc.stdout.splitlines())
 
 
 if __name__ == "__main__":
