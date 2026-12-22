@@ -6,7 +6,7 @@ Save the plan as `plan.md` in the directory created by `pm.py new-plan`. Section
 
 - Title, date, status: `draft`, `confirmed`, `handed-off`, or `done`.
 - Goal, acceptance criteria, non-goals.
-- Decisions, numbered D1.., each with the chosen option and why.
+- Decisions, numbered D1.., each with the chosen option, why, and whether it was asked or "defaulted (industry standard)".
 - Repositories and components table: name, local path, remote, role, fix-code mode, depends on.
 - Cross-component contracts (request and response shapes, versioning, delivery order).
 - Per-repository work briefs, one section per repository: scope, acceptance criteria, test seams, constraints, depends-on PRs.
@@ -45,7 +45,7 @@ python3 <skill>/scripts/pm.py run --plan-dir <dir> --name <name> --repo <local c
 
 Optional: `--model`, `--timeout-min` (default 240), `--claude-bin`, `--permission-mode` (default `auto`). Independent instances start at once in parallel. An instance that depends on another repository's change starts when that dependency's PR exists, with the PR URL added to its brief. Never start two instances for the same repository.
 
-`pm.py run` writes `<dir>/instances/<name>/status.json` before launching: `name`, `repo`, `state` (`running`), `session_id`, `started_at`, `command`. When the child ends it adds `exit_code` (null on timeout), `finished_at`, `pr_urls` (pull request URLs found in the result), and `result` (text, at most 4000 characters), and sets `state` to `done`, `failed`, or `timed_out`. It prints the final status as one JSON line; exit code 0 means `done`, 1 otherwise, 2 means invalid arguments (nothing started). Child output goes to `output.json` and `stderr.log` in the instance directory.
+`pm.py run` writes `<dir>/instances/<name>/status.json` before launching: `name`, `repo`, `state` (`running`), `session_id`, `runner_pid`, `started_at`, `command`. When the child ends it adds `exit_code` (null on timeout), `finished_at`, `pr_urls` (pull request URLs found in the result), and `result` (text, at most 4000 characters), and sets `state` to `done`, `failed`, `timed_out`, or `stopped`. `stopped` means the runner received SIGTERM or SIGINT and killed its child; stopping a background `pm.py run` (for example with the runtime's task stop) stops its child too. A new run for the same `--name` is refused only while `runner_pid` is alive; a `running` status whose runner is dead is stale and can be rerun. It prints the final status as one JSON line; exit code 0 means `done`, 1 otherwise, 2 means invalid arguments (nothing started). Child output goes to `output.json` and `stderr.log` in the instance directory.
 
 Check progress with `python3 <skill>/scripts/pm.py status --plan-dir <dir> [--json]`: one tab-separated line per instance (`name`, `state`, `repo`, PR URLs or `-`).
 
@@ -55,7 +55,7 @@ Wait only through completion notifications: no `ScheduleWakeup`, `sleep`, or pol
 
 When a background run's notification arrives, read its status with `pm.py status` and report to the user immediately: instance name, state, PR URL(s) (viewable now while others still run), a one-line summary from `result`, and which instances are still running. Then start any instance that was waiting for it.
 
-On `failed` or `timed_out`, report the cause from `result` and `stderr.log` and how to inspect it (`claude --resume <session_id>` in that repository). Ask whether to retry, continue the others, or stop. Never retry silently more than once.
+On `failed` or `timed_out`, report the cause from `result` and `stderr.log` and how to inspect it (`claude --resume <session_id>` in that repository). Ask whether to retry, continue the others, or stop. Never retry silently more than once. To retry a failed, timed_out, or stopped instance, run `pm.py run` again with the same `--name`; its status files are replaced.
 
 ### Final report
 

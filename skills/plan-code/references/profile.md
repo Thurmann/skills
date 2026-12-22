@@ -18,7 +18,7 @@ python3 <skill>/scripts/profile_scan.py --github
 
 Options: `--root DIR` (repeatable; default `~/workspace`, else `~`), `--email EMAIL` (extra commit emails, repeatable), `--max-depth N` (default 3), `--max-commits N` (default 500). The `--github` part uses the user's authenticated `gh`, for the user's own profile only.
 
-Output is one JSON object: `generated_at`; `identity` (`name`, `emails`); `roots`; `repos` (per repository: `path`, `authored_commits`, `last_authored`, `languages`, `frameworks`), sorted by authored commits; aggregate `languages` (file touches by language) and `frameworks` (number of repositories); `toolchains` (tool to version line); `github` (`login`, `name`, `created_at`, `public_repos`, `repo_count`, `repo_languages`, or `{"error": ...}`, or null without `--github`). With no commit email at all it exits 2: ask the user for one and pass `--email`.
+Output is one JSON object: `generated_at`; `identity` (`name`, `emails`); `roots`; `repos` (per repository: `path`, `authored_commits`, `first_authored`, `last_authored`, `languages`, `frameworks`), sorted by authored commits; aggregate `languages` (file touches by language) and `frameworks` (number of repositories); `toolchains` (tool to version line); `github` (`login`, `name`, `created_at`, `public_repos`, `repo_count`, `repo_languages`, or `{"error": ...}`, or null without `--github`). With no commit email at all it exits 2: ask the user for one and pass `--email`.
 
 The scan reads only git metadata and root-level manifests (`package.json`, `pyproject.toml`, `requirements.txt`, `go.mod`, `Cargo.toml`, `pom.xml`, Gradle files, `Gemfile`, Docker and CI files). It never reads shell history, `.env` files, `.ssh`, credentials, keychains, or other file contents. Do not read them yourself either.
 
@@ -58,7 +58,7 @@ sources: <scan roots, GitHub yes/no, instruction files read>
 <kept across refreshes>
 ```
 
-Derive years from the first commit date or the GitHub `created_at`. Say "unknown" instead of guessing.
+Derive years from the earliest `first_authored` across repositories or the GitHub `created_at`, whichever is earlier. Say "unknown" instead of guessing.
 
 ## Confirm and save
 
@@ -66,4 +66,4 @@ Show a short summary and ask one round in the [interview](interview.md) format t
 
 ## Use
 
-As in SKILL.md step 0: recommend the familiar stack by default, skip basics in strong areas, explain trade-offs more where the user is new. An explicit answer always wins.
+As in SKILL.md step 0: recommend the familiar stack by default, skip basics in strong areas, explain trade-offs more where the user is new. An explicit answer always wins. The profile also gates technical questions: ask about areas where the user is strong or working, and default areas that are new or missing from the profile to industry standards, recorded in the plan (see [interview](interview.md)).
