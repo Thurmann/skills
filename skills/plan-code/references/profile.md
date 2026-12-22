@@ -16,7 +16,7 @@ Tell the user in one line what will be scanned, then run (in a background-capabl
 python3 <skill>/scripts/profile_scan.py --github
 ```
 
-Options: `--root DIR` (repeatable; default `~/workspace`, else `~`), `--email EMAIL` (extra commit emails, repeatable), `--max-depth N` (default 3), `--max-commits N` (default 500). The `--github` part uses the user's authenticated `gh`, for the user's own profile only.
+Options: `--root DIR` (repeatable; default `~/workspace`, else `~`; when `~/workspace` does not exist, prefer asking the user which folders hold their code and pass them with `--root`; the fallback to `~` skips the macOS privacy-protected and irrelevant top-level folders Library, Applications, Desktop, Documents, Downloads, Movies, Music, Pictures, Public), `--email EMAIL` (extra commit emails, repeatable), `--max-depth N` (default 3), `--max-commits N` (default 500, applied per repository). The `--github` part uses the user's authenticated `gh`, for the user's own profile only.
 
 Output is one JSON object: `generated_at`; `identity` (`name`, `emails`); `roots`; `repos` (per repository: `path`, `authored_commits`, `first_authored`, `last_authored`, `languages`, `frameworks`), sorted by authored commits; aggregate `languages` (file touches by language) and `frameworks` (number of repositories); `toolchains` (tool to version line); `github` (`login`, `name`, `created_at`, `public_repos`, `repo_count`, `repo_languages`, or `{"error": ...}`, or null without `--github`). Identity emails come from the global `user.email`, then `--email`, then each scanned repository's effective `user.email` (so per-repository or included Git identities count). Only when none is found does it exit 2: ask the user for one and pass `--email`.
 

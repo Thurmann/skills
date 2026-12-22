@@ -24,7 +24,7 @@ Everything lives under `~/.config/plan-code/` (the env var `PLAN_CODE_HOME` over
 2. **Interview** per [interview](references/interview.md) until the frontier is empty and the user confirms shared understanding.
 3. **Write the plan** in the format of [handoff](references/handoff.md), in a directory made by `pm.py new-plan`. Always save it, even when handing off.
 4. **Confirm.** Ask one short question and end the message on its own paragraph with it, for example: "Hand this plan to fix-code now (3 repositories, mode=advanced for multi-repo)?" Yes: go to step 5. No or later: keep the plan, give its absolute path and how to resume (`/plan-code resume <path>`, or invoke fix-code with the plan path).
-5. **Hand off** per [handoff](references/handoff.md): one repository or component, invoke the fix-code skill in this session with the plan; several, run in project manager mode.
+5. **Hand off** per [handoff](references/handoff.md): one repository (even with several components), invoke the fix-code skill in this session with the plan, as one fix-code run; several repositories, run in project manager mode.
 
 ## Resume
 
