@@ -21,8 +21,9 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from types import FrameType
-from typing import Any, NamedTuple, NoReturn
+from typing import Any, BinaryIO, NamedTuple, NoReturn
 import uuid
 
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
@@ -30,17 +31,34 @@ PERMISSION_MODES = ("acceptEdits", "auto", "bypassPermissions", "dontAsk", "manu
 PROMPT_PREFIX = "/fix-code mode=advanced\n\n"
 PR_RE = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 RESULT_LIMIT = 4000
-STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
-
-
-class StopRequested(Exception):
-    """Raised by the stop signal handler so the wait in launch() ends early."""
+POLL_S = 0.2
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 
 
 class Outcome(NamedTuple):
     exit_code: int | None
     timed_out: bool
     stopped: bool
+
+
+class StopFlag:
+    """Holds the first stop signal. The handler only sets it; the wait loop acts on it."""
+
+    def __init__(self) -> None:
+        self.signum: int | None = None
+
+    def on_signal(self, signum: int, frame: FrameType | None) -> None:
+        if self.signum is None:
+            self.signum = signum
+
+
+class Job(NamedTuple):
+    command: list[str]
+    repo: Path
+    instance: Path
+    status: dict[str, Any]
+    timeout_s: int
+    stop: StopFlag
 
 
 def die(message: str) -> NoReturn:
@@ -93,15 +111,32 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
-def is_running(status_path: Path) -> bool:
+def read_status_file(path: Path) -> dict[str, Any] | None:
     try:
-        status = json.loads(status_path.read_text(encoding="utf-8"))
+        status = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return False
-    if not isinstance(status, dict) or status.get("state") != "running":
-        return False
+        return None
+    return status if isinstance(status, dict) else None
+
+
+def runner_alive(status: dict[str, Any]) -> bool:
     pid = status.get("runner_pid")
     return isinstance(pid, int) and pid_alive(pid)
+
+
+def is_running(status_path: Path) -> bool:
+    status = read_status_file(status_path)
+    return status is not None and status.get("state") == "running" and runner_alive(status)
+
+
+def display_status(instance: Path) -> dict[str, Any]:
+    """The status shown by `status`: `invalid` for unreadable files, `stale` for a dead runner."""
+    status = read_status_file(instance / "status.json")
+    if status is None:
+        return {"name": instance.name, "state": "invalid", "repo": "", "pr_urls": []}
+    if status.get("state") == "running" and not runner_alive(status):
+        return {**status, "state": "stale"}
+    return status
 
 
 def validate_run(args: argparse.Namespace) -> None:
@@ -149,12 +184,8 @@ def kill_group(proc: subprocess.Popen[bytes]) -> None:
     proc.wait()
 
 
-def raise_stop(signum: int, frame: FrameType | None) -> None:
-    raise StopRequested(signum)
-
-
-def install_stop_handlers() -> dict[int, Any]:
-    return {sig: signal.signal(sig, raise_stop) for sig in STOP_SIGNALS}
+def install_stop_handlers(stop: StopFlag) -> dict[int, Any]:
+    return {sig: signal.signal(sig, stop.on_signal) for sig in STOP_SIGNALS}
 
 
 def restore_handlers(previous: dict[int, Any]) -> None:
@@ -162,35 +193,54 @@ def restore_handlers(previous: dict[int, Any]) -> None:
         signal.signal(sig, handler if handler is not None else signal.SIG_DFL)
 
 
-def launch(command: list[str], repo: Path, instance: Path, timeout_s: int) -> Outcome:
-    """Run the child in its own process group and wait for it, a timeout or a stop signal."""
-    previous = install_stop_handlers()
+def spawn_child(job: Job, out: BinaryIO, err: BinaryIO) -> subprocess.Popen[bytes] | None:
+    """Start the child with stop signals blocked until its pid is recorded in status.json."""
+    old_mask = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
     try:
-        with (instance / "output.json").open("wb") as out, \
-                (instance / "stderr.log").open("wb") as err:
-            return run_child(command, repo, out, err, timeout_s)
+        try:
+            proc = subprocess.Popen(
+                job.command, cwd=job.repo, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                start_new_session=True,
+                # The child inherits the blocked mask; restore it before exec.
+                preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_SETMASK, old_mask),
+            )
+        except OSError as exc:
+            err.write(f"{exc}\n".encode("utf-8"))
+            return None
+        job.status["child_pid"] = proc.pid
+        write_status(job.instance, job.status)
+        return proc
     finally:
-        restore_handlers(previous)
+        signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
 
 
-def run_child(command: list[str], repo: Path, out: Any, err: Any, timeout_s: int) -> Outcome:
-    try:
-        proc = subprocess.Popen(
-            command, cwd=repo, stdout=out, stderr=err, start_new_session=True
-        )
-    except OSError as exc:
-        err.write(f"{exc}\n".encode("utf-8"))
-        return Outcome(None, False, False)
-    except StopRequested:
-        return Outcome(None, False, True)
-    try:
-        return Outcome(proc.wait(timeout=timeout_s), False, False)
-    except subprocess.TimeoutExpired:
-        kill_group(proc)
-        return Outcome(None, True, False)
-    except StopRequested:
-        kill_group(proc)
-        return Outcome(None, False, True)
+def wait_for_child(proc: subprocess.Popen[bytes], job: Job) -> Outcome:
+    """Wait for exit, timeout or a stop signal. Kill the group unless the child exited."""
+    deadline = time.monotonic() + job.timeout_s
+    while job.stop.signum is None and time.monotonic() < deadline:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            outcome = Outcome(proc.wait(timeout=POLL_S), False, False)
+            return settle(proc, job, outcome)
+    kill_group(proc)
+    return Outcome(None, job.stop.signum is None, job.stop.signum is not None)
+
+
+def settle(proc: subprocess.Popen[bytes], job: Job, outcome: Outcome) -> Outcome:
+    """A stop signal that arrived before the wait ended wins over the exit code."""
+    if job.stop.signum is None:
+        return outcome
+    kill_group(proc)
+    return Outcome(None, False, True)
+
+
+def launch(job: Job) -> Outcome:
+    """Start the child and wait for exit, timeout or a stop signal. Return the outcome."""
+    with (job.instance / "output.json").open("wb") as out, \
+            (job.instance / "stderr.log").open("wb") as err:
+        if job.stop.signum is not None:
+            return Outcome(None, False, True)
+        proc = spawn_child(job, out, err)
+        return Outcome(None, False, False) if proc is None else wait_for_child(proc, job)
 
 
 def parse_output(raw: str) -> tuple[str, bool]:
@@ -245,9 +295,14 @@ def cmd_run(args: argparse.Namespace) -> int:
         "started_at": utc_now(),
         "command": command,
     }
-    write_status(instance, status)
-    outcome = launch(command, repo, instance, args.timeout_min * 60)
-    finish(status, instance, outcome)
+    stop = StopFlag()
+    previous = install_stop_handlers(stop)
+    try:
+        write_status(instance, status)
+        job = Job(command, repo, instance, status, args.timeout_min * 60, stop)
+        finish(status, instance, launch(job))
+    finally:
+        restore_handlers(previous)
     print(json.dumps(status))
     return 0 if status["state"] == "done" else 1
 
@@ -255,7 +310,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 def load_statuses(plan_dir: Path) -> list[dict[str, Any]]:
     paths = (plan_dir / "instances").glob("*/status.json")
     ordered = sorted(paths, key=lambda path: path.parent.name)
-    return [json.loads(p.read_text(encoding="utf-8")) for p in ordered]
+    return [display_status(path.parent) for path in ordered]
 
 
 def status_line(status: dict[str, Any]) -> str:
