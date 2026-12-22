@@ -14,6 +14,7 @@ This repository is the source of truth for personal skills and related tools.
 ## Skills
 
 - [`fix-code`](skills/fix-code/SKILL.md) — fix bugs, implement features, or build repositories in Simple, Medium, or Advanced mode (chosen by a cheap precheck), with isolated Git branches and pull requests. Its eval set is in `skills/fix-code/evals/`.
+- [`plan-code`](skills/plan-code/SKILL.md) — interview the user about architecture and design choices (tailored to a saved profile of their background), save the plan, and hand it to fix-code; coordinates one fix-code run per repository for multi-repo plans.
 - [`travel-vlog`](skills/travel-vlog/SKILL.md) — plan, edit, render, and verify chronological travel vlogs made from real footage.
 
 ## Install the skills

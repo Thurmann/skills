@@ -1,0 +1,3 @@
+interface:
+  display_name: "Plan Code"
+  short_description: "Interview, plan, then hand off code work to fix-code"
