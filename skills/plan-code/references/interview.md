@@ -35,8 +35,9 @@ Cover what applies; skip the rest.
 - Error handling, security and auth, performance.
 - Testing strategy and seams.
 - Rollout, compatibility, feature flags.
+- New repositories: where to create the folder, whether to create a GitHub repository and whether it is public or private, and how the result will be run or opened (locally, or hosted and where). Ask these in plain language; they are the user's decisions even with no coding background.
 - Delivery split into repositories and PRs, and their dependencies.
-- fix-code mode hint per repository.
+- fix-code mode per repository: never asked; leave it blank (fix-code's precheck decides) unless the user volunteers one. Project manager mode always uses advanced.
 
 ## Who decides technical details
 

@@ -66,6 +66,7 @@ class RunTest(RunBase):
         self.assertEqual(self.argv_log()["argv"], [
             "-p", PROMPT, "--permission-mode", "auto",
             "--session-id", session_id, "--output-format", "json",
+            "--add-dir", str(self.worktree_root),
         ])
 
     def test_runs_claude_in_repo_dir(self) -> None:
@@ -80,7 +81,7 @@ class RunTest(RunBase):
         self.assertEqual(self.argv_log()["argv"], [
             "-p", PROMPT, "--permission-mode", "auto",
             "--session-id", session_id, "--output-format", "json",
-            "--model", "opus",
+            "--add-dir", str(self.worktree_root), "--model", "opus",
         ])
 
     def test_success_writes_status_and_output(self) -> None:

@@ -112,7 +112,9 @@ class RunBase(PmTestCase):
         self.child_env = dict(
             self.env, FAKE_CLAUDE_LOG=str(self.log),
             FAKE_CLAUDE_STDOUT=OK_STDOUT, FAKE_CLAUDE_EXIT="0",
+            HOME=str(self.tmp / "home"),
         )
+        self.worktree_root = self.tmp / "home" / "workspace" / "worktrees"
 
     def make_fake_claude(self, body: str = FAKE_BODY, name: str = "fake-claude") -> Path:
         path = self.tmp / name
