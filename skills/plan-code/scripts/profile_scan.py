@@ -24,29 +24,41 @@ import profile_detect as detect  # noqa: E402
 
 SKIP_DIRS = {"node_modules", ".venv", "venv"}
 GIT_TIMEOUT_S = 300
-GH_TIMEOUT_S = 60
 HEADER_RE = re.compile(r"^@@([0-9a-f]{40})\t([^\t]*)\t(\d{4}-\d{2}-\d{2})$")
 
 
-class GhError(Exception):
-    """A gh call failed; the message is shown in the report."""
-
-
-def git_global(key: str) -> str | None:
-    proc = detect.run(["git", "config", "--global", "--get", key], GIT_TIMEOUT_S)
+def git_config(key: str, repo: Path | None = None) -> str | None:
+    """Read one git setting: the global one, or the value git uses inside the repo."""
+    if repo is None:
+        argv = ["git", "config", "--global", "--get", key]
+    else:
+        argv = ["git", "-C", str(repo), "config", "--get", key]
+    proc = detect.run(argv, GIT_TIMEOUT_S)
     if proc is None or proc.returncode != 0:
         return None
     return proc.stdout.strip() or None
 
 
-def identity(extra_emails: list[str]) -> dict:
-    """Return the global git name and the de-duplicated list of emails."""
-    candidates = [git_global("user.email"), *extra_emails]
-    emails: dict[str, str] = {}
-    for email in candidates:
-        if email and email.strip():
-            emails.setdefault(email.strip().lower(), email.strip())
-    return {"name": git_global("user.name"), "emails": list(emails.values())}
+def unique_emails(candidates: Iterable[str | None]) -> list[str]:
+    """De-duplicate case-insensitively, keeping the first spelling and the order."""
+    seen: dict[str, str] = {}
+    for candidate in candidates:
+        email = (candidate or "").strip()
+        if email:
+            seen.setdefault(email.lower(), email)
+    return list(seen.values())
+
+
+def first_local_name(repos: list[Path]) -> str | None:
+    names = (git_config("user.name", repo) for repo in repos)
+    return next((name for name in names if name), None)
+
+
+def identity(extra_emails: list[str], repos: list[Path]) -> dict:
+    """Global name and emails, then --email values, then each repo's local email."""
+    local_emails = [git_config("user.email", repo) for repo in repos]
+    emails = unique_emails([git_config("user.email"), *extra_emails, *local_emails])
+    return {"name": git_config("user.name") or first_local_name(repos), "emails": emails}
 
 
 def is_real_dir(path: Path) -> bool:
@@ -98,13 +110,14 @@ def git_log(repo: Path, emails: list[str]) -> str:
 
 def parse_log(text: str, emails: set[str], max_commits: int) -> dict:
     """Count the user's commits and their languages from git log output (newest first)."""
-    stats: dict = {"authored_commits": 0, "last_authored": None, "languages": Counter()}
+    stats: dict = {"authored_commits": 0, "first_authored": None,
+                   "last_authored": None, "languages": Counter()}
     counting = False
     for line in text.splitlines():
         header = HEADER_RE.match(line)
         if header:
-            counting = _take_header(header, emails, stats) and (
-                stats["authored_commits"] <= max_commits)
+            counting = _take_header(header, emails, stats)
+            counting = counting and stats["authored_commits"] <= max_commits
         elif counting and line.strip():
             language = detect.language_for(line.strip())
             if language:
@@ -118,9 +131,10 @@ def _take_header(match: re.Match[str], emails: set[str], stats: dict) -> bool:
     _sha, email, date = match.groups()
     if email.lower() not in emails:
         return False
+    first, last = stats["first_authored"], stats["last_authored"]
     stats["authored_commits"] += 1
-    if stats["last_authored"] is None:
-        stats["last_authored"] = date
+    stats["first_authored"] = date if first is None else min(first, date)
+    stats["last_authored"] = date if last is None else max(last, date)
     return True
 
 
@@ -132,56 +146,10 @@ def analyze_repo(repo: Path, emails: list[str], max_commits: int) -> dict | None
     return {
         "path": str(repo),
         "authored_commits": stats["authored_commits"],
+        "first_authored": stats["first_authored"],
         "last_authored": stats["last_authored"],
         "languages": stats["languages"],
         "frameworks": detect.detect_frameworks(repo),
-    }
-
-
-def gh_json(args: list[str]) -> object:
-    proc = detect.run(["gh", *args], GH_TIMEOUT_S)
-    if proc is None:
-        raise GhError("gh is not available or timed out")
-    if proc.returncode != 0:
-        raise GhError(f"gh exited with status {proc.returncode}")
-    try:
-        return json.loads(proc.stdout)
-    except ValueError as exc:
-        raise GhError("gh returned invalid JSON") from exc
-
-
-def primary_language(repo: dict) -> str | None:
-    language = repo.get("primaryLanguage")
-    if isinstance(language, dict) and isinstance(language.get("name"), str):
-        return language["name"]
-    return None
-
-
-def summarize_repos(items: object) -> tuple[int, dict[str, int]]:
-    if not isinstance(items, list):
-        raise GhError("unexpected output from gh repo list")
-    own = [item for item in items if isinstance(item, dict) and not item.get("isFork")]
-    languages = Counter(name for name in map(primary_language, own) if name)
-    return len(own), dict(sorted(languages.items()))
-
-
-def github_facts() -> dict:
-    try:
-        user = gh_json(["api", "user"])
-        if not isinstance(user, dict):
-            raise GhError("unexpected output from gh api user")
-        count, languages = summarize_repos(
-            gh_json(["repo", "list", "--limit", "100",
-                     "--json", "name,primaryLanguage,pushedAt,isFork"]))
-    except GhError as exc:
-        return {"error": str(exc)}
-    return {
-        "login": user.get("login"),
-        "name": user.get("name"),
-        "created_at": user.get("created_at"),
-        "public_repos": user.get("public_repos"),
-        "repo_count": count,
-        "repo_languages": languages,
     }
 
 
@@ -204,21 +172,20 @@ def collect_repos(roots: list[str], max_depth: int) -> list[Path]:
     return [found[key] for key in sorted(found)]
 
 
-def build_report(args: argparse.Namespace, ident: dict) -> dict:
-    roots = existing_roots(args.root or default_roots())
-    facts = (analyze_repo(repo, ident["emails"], args.max_commits)
-             for repo in collect_repos(roots, args.max_depth))
-    repos = sorted((item for item in facts if item),
-                   key=lambda item: (-item["authored_commits"], item["path"]))
+def build_report(args: argparse.Namespace, roots: list[str], repos: list[Path],
+                 ident: dict) -> dict:
+    facts = (analyze_repo(repo, ident["emails"], args.max_commits) for repo in repos)
+    analyzed = sorted((item for item in facts if item),
+                      key=lambda item: (-item["authored_commits"], item["path"]))
     return {
         "generated_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         "identity": ident,
         "roots": roots,
-        "repos": repos,
-        "languages": _sum_counts(repo["languages"] for repo in repos),
-        "frameworks": _sum_counts(repo["frameworks"] for repo in repos),
+        "repos": analyzed,
+        "languages": _sum_counts(repo["languages"] for repo in analyzed),
+        "frameworks": _sum_counts(repo["frameworks"] for repo in analyzed),
         "toolchains": detect.toolchains(),
-        "github": github_facts() if args.github else None,
+        "github": detect.github_facts() if args.github else None,
     }
 
 
@@ -248,11 +215,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.max_depth < 0 or args.max_commits < 1:
         parser.error("--max-depth must be >= 0 and --max-commits >= 1")
-    ident = identity(args.email)
+    roots = existing_roots(args.root or default_roots())
+    repos = collect_repos(roots, args.max_depth)
+    ident = identity(args.email, repos)
     if not ident["emails"]:
         sys.stderr.write("no git identity email found; pass --email EMAIL\n")
         return 2
-    print(json.dumps(build_report(args, ident), indent=2))
+    print(json.dumps(build_report(args, roots, repos, ident), indent=2))
     return 0
 
 

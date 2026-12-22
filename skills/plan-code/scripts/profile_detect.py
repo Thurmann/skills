@@ -1,4 +1,4 @@
-"""Language and framework tables, and subprocess helpers, for profile_scan.py.
+"""Language and framework tables, toolchain and GitHub helpers for profile_scan.py.
 
 Framework detection reads only the manifest files listed below, at the repo root.
 """
@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections import Counter
 import subprocess
 from pathlib import Path, PurePosixPath
 
 MAX_MANIFEST_BYTES = 512 * 1024
 TOOL_TIMEOUT_S = 5
+GH_TIMEOUT_S = 60
 TOOLS = (
     "python3", "node", "go", "rustc", "java", "ruby", "docker", "kubectl",
     "terraform", "dotnet", "swift", "gh",
@@ -183,3 +185,54 @@ def tool_version(tool: str) -> str | None:
 def toolchains() -> dict[str, str]:
     versions = {tool: tool_version(tool) for tool in TOOLS}
     return {tool: value for tool, value in versions.items() if value}
+
+
+class GhError(Exception):
+    """A gh call failed; the message is shown in the report."""
+
+
+def gh_json(args: list[str]) -> object:
+    proc = run(["gh", *args], GH_TIMEOUT_S)
+    if proc is None:
+        raise GhError("gh is not available or timed out")
+    if proc.returncode != 0:
+        raise GhError(f"gh exited with status {proc.returncode}")
+    try:
+        return json.loads(proc.stdout)
+    except ValueError as exc:
+        raise GhError("gh returned invalid JSON") from exc
+
+
+def primary_language(repo: dict) -> str | None:
+    language = repo.get("primaryLanguage")
+    if isinstance(language, dict) and isinstance(language.get("name"), str):
+        return language["name"]
+    return None
+
+
+def summarize_repos(items: object) -> tuple[int, dict[str, int]]:
+    if not isinstance(items, list):
+        raise GhError("unexpected output from gh repo list")
+    own = [item for item in items if isinstance(item, dict) and not item.get("isFork")]
+    languages = Counter(name for name in map(primary_language, own) if name)
+    return len(own), dict(sorted(languages.items()))
+
+
+def github_facts() -> dict:
+    try:
+        user = gh_json(["api", "user"])
+        if not isinstance(user, dict):
+            raise GhError("unexpected output from gh api user")
+        count, languages = summarize_repos(
+            gh_json(["repo", "list", "--limit", "100",
+                     "--json", "name,primaryLanguage,pushedAt,isFork"]))
+    except GhError as exc:
+        return {"error": str(exc)}
+    return {
+        "login": user.get("login"),
+        "name": user.get("name"),
+        "created_at": user.get("created_at"),
+        "public_repos": user.get("public_repos"),
+        "repo_count": count,
+        "repo_languages": languages,
+    }
