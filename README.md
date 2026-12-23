@@ -1,6 +1,6 @@
 # Skills and tools
 
-This repository is the source of truth for personal skills and related tools.
+This repository is the source of truth for personal skills and related tools. The [technical specification](Tech_Spec.md) describes its architecture, data flow and every feature.
 
 - `skills/<skill-name>/` contains portable agent skills.
 - `bridge/slack-bridge-core/` — the shared fix-code Slack bridge code (protocol, queue, runner, Git, routing, config, CLI) and cloud deployment scripts in `deploy/`; see [`deploy/README.md`](bridge/slack-bridge-core/deploy/README.md) for the cloud setup.
@@ -15,6 +15,7 @@ This repository is the source of truth for personal skills and related tools.
 
 - [`fix-code`](skills/fix-code/SKILL.md) — fix bugs, implement features, or build repositories in Simple, Medium, or Advanced mode (chosen by a cheap precheck), with isolated Git branches and pull requests. Its eval set is in `skills/fix-code/evals/`.
 - [`plan-code`](skills/plan-code/SKILL.md) — interview the user about architecture and design choices (tailored to a saved profile of their background), save the plan, and hand it to fix-code; coordinates one fix-code run per repository for multi-repo plans.
+- [`quiz-gen`](skills/quiz-gen/SKILL.md) — create or improve quizzes in the PracticeCore JSON format for PracticeCLI and the browser, including MultiAnswer and Match questions, per-answer explanations and typed-answer leniency.
 - [`travel-vlog`](skills/travel-vlog/SKILL.md) — plan, edit, render, and verify chronological travel vlogs made from real footage.
 
 ## Install the skills

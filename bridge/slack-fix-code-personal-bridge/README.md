@@ -107,19 +107,7 @@ Keep `stateDir` private and outside the configured source repositories. It conta
 
 ## Providers
 
-| Runtime | Read-only phases | Implementer | Notes |
-| --- | --- | --- | --- |
-| `claude` | `--permission-mode plan`, tools limited to Read/Glob/Grep | `acceptEdits` with an explicit tool allowlist | Network policy is an instruction only. |
-| `codex` | `--sandbox read-only` | `workspace-write` sandbox plus the Git common dir | Honors `allowNetwork` in the sandbox. |
-| `gemini` | `--approval-mode plan` plus a policy file denying `write_file`, `replace` and `run_shell_command` | `--approval-mode auto_edit` plus a policy allowing those tools, and `--skip-trust` | No effort flag (`effort` is ignored). Web tools are denied by policy when `allowNetwork` is false, but the implementer's shell can still reach the network, so this only blocks Gemini's built-in web tools. Skill and evidence directories are added with `--include-directories`. The policy file is written into the task's private artifact directory, outside the worktree. |
-| `opencode` | `OPENCODE_CONFIG_CONTENT` permission rules deny everything except read/glob/grep | Rules also allow edit, shell, subagent and skill | Runs `opencode run --standalone --format json`, so this run's environment and config apply only to it. No effort flag. Web tools are allowed only when `allowNetwork` is true, but the implementer's shell can still reach the network, so `allowNetwork: false` only blocks opencode's built-in web tools. |
-
-Caveats:
-
-- Gemini's `--skip-trust` is folder trust, not an approval bypass. Without it, an untrusted folder forces `default` approval mode and the headless implementer could not edit or commit. The task worktree's project `.gemini/` settings are therefore honored, the same exposure as Claude's project settings.
-- opencode rejects every permission request that is not pre-allowed (the bridge never passes `--auto`). Project config and Claude Code compatibility files are disabled via environment variables. Its permissions allow `external_directory` because the skill files and evidence live outside the worktree. Provider API keys are user-chosen variables: list their names under `runtimes.opencode.env`.
-- No runtime is ever launched with yolo, `--auto`, `--dangerously-skip-permissions` or other approval-bypass flags; tests assert this.
-- As defense in depth, the bridge itself checks `HEAD` and `git status` around every non-implementer phase and fails the job, preserving the worktree, if a read-only phase changed anything, whatever the provider. The snapshot includes a content digest of untracked, non-ignored files; ignored files are out of scope.
+Each provider runs its read-only phases (precheck, architecture, review) under that provider's own read-only mode, and the bridge also verifies that those phases changed nothing. No runtime is ever launched with approval-bypass flags. The per-provider sandbox settings and caveats are in the [technical specification](../../Tech_Spec.md#providers-and-read-only-enforcement).
 
 Configuration, with the `runtimes` layout:
 
@@ -231,27 +219,11 @@ A merged/closed PR needs a new top-level task and a new branch. A PR that is alr
 
 ## Execution and Git behavior
 
-One global worker runs at a time. Independent Slack tasks are queued, preventing simultaneous writers even across repositories. Each accepted task gets a unique isolated worktree using `../../skills/fix-code/scripts/git_guard.py`.
-
-The original checkout, its dirty files, and protected branches remain outside the coding worktree. The guard checks the task branch, protected refs, base ancestry, remote routing, and history checkpoints. It detects violations; it is not a Git hook or a complete shell-security boundary. Do not authorize untrusted people to operate this local coding account.
-
-Each attempt uses fresh precheck/architecture/implementation/review phase sessions as its mode requires, with persisted task context, plan, result, and artifacts. It does **not** attach to or resume an arbitrary desktop/mobile chat. Session IDs are saved for audit in `<stateDir>/artifacts/<task>/<job>/runner-*.json`. When a task fails or is interrupted, the Slack message lists that folder, each phase's session ID, and (for Claude and Codex) a command to open the last session locally from the task worktree, for example `cd <worktree> && claude --resume <session-id> --fork-session`. `--fork-session` leaves the bridge's transcript untouched. Claude transcripts are stored under `~/.claude/projects/<encoded worktree path>/<session-id>.jsonl`. The bridge explicitly tells the skill to use the worktree it already prepared rather than creating a second one. The bridge always prepares a separate worktree in every mode, because it runs unattended and may reuse local checkouts; the skill's in-place option is not used by the bridge.
-
-Implementation must leave ordinary commits and a clean worktree. In `advanced` mode, and in `medium` or escalated `simple` cases that meet the review rules above, the independent reviewer reads the real patch and checks evidence. Other `simple` and in-prediction `medium` jobs skip it, and the bridge's own verification is the only check before the PR. Requests for changes get at most the configured repair rounds. Blocked, malformed, or contradictory review verdicts prevent publication.
-
-Only the bridge publisher pushes the explicit task branch and creates/reuses a PR (ready for review when verified, otherwise draft) for that exact head/base. It checks the GitHub remote and existing PR state first. No merges, force pushes, rebases, amends, resets, or deployments are part of the workflow. Model calls remain responsible for following the skill's restrictions inside their available permissions.
+One worker runs at a time, so Slack tasks are queued one after another, and each task gets its own isolated worktree. The bridge pushes only the task branch and opens or reuses a pull request (ready for review when verified, otherwise a draft). When a task fails or is interrupted, the Slack message lists the artifact folder, each phase's session ID and, for Claude and Codex, a command to open the last session locally, for example `cd <worktree> && claude --resume <session-id> --fork-session`; session IDs are saved under `<stateDir>/artifacts/<task>/<job>/runner-*.json`. The guard, phases, review, sessions and publisher are described in the [technical specification](../../Tech_Spec.md#execution-and-git-behavior).
 
 ## Recovery and reply delivery
 
-The SQLite queue records event IDs and jobs transactionally before acknowledging Slack. Duplicate deliveries do not create duplicate jobs. Bot messages, other workspaces, shared-external channels, and unauthorized users/channels are ignored.
-
-A restart marks in-flight attempts interrupted rather than automatically running them again. If the recorded runner still appears alive, startup stops for local inspection. A crash after worktree creation is reconciled against the Git guard checkpoint; unknown existing directories are not overwritten.
-
-Each run posts a queued reply as soon as the request is accepted (task ID, provider, and the repository and requested mode when already known), an acknowledgement once the precheck has finished that adds only what was learned since (the repository in channel mode, the precheck's mode and its time estimate), a status update every 5 minutes (current phase, elapsed time, estimate) while the task runs, and a final result with the PR link, branch, mode, review outcome and the precheck's reason (the implementer's full summary is in the PR body). A run that fails before the precheck completes posts the failure without an acknowledgement. Set `statusIntervalMs` in `config.json` to change the status interval. A run that ends with no commits and a clean worktree (a question, or nothing to change) succeeds with the implementer's answer and publishes no PR.
-
-Bridge-written replies use short Slack mrkdwn lines sized for narrow threads: a status icon (pending while queued or running, a green check on success, a red cross on failure), values such as branches in code, the pull request as a clickable `PR #<number>` link, and resume commands in a code block. Every interpolated value is escaped, and model or error output (precheck reasons, implementer answers, review findings, errors) is posted in separate plain-text blocks, so it is never rendered as mrkdwn. The message `text` stays a plain-text notification fallback.
-
-Slack replies use a persistent outbox and original thread coordinates. Rate limits get bounded retries. A connection failure after a possible send is marked **uncertain** rather than blindly resent; exactly-once external delivery is not claimed.
+Each run posts a queued reply, an acknowledgement after the precheck, a status update every 5 minutes (change it with `statusIntervalMs` in `config.json`) and a final result with the PR link, branch, mode and review outcome. A run that ends with no commits and a clean worktree (a question, or nothing to change) succeeds with the implementer's answer and publishes no PR. Replies are delivered through a persistent outbox; a reply that may or may not have reached Slack is marked uncertain instead of being resent. Deduplication, restart handling, reply formatting and outbox semantics are in the [technical specification](../../Tech_Spec.md#queue-recovery-and-reply-delivery).
 
 Inspect local state:
 
@@ -280,4 +252,4 @@ Tests use fake Slack transports/model executables and disposable Git repositorie
 
 Shared tests for the core live in `../slack-bridge-core`: `cd ../slack-bridge-core && npm test`. The commands above cover this variant's profile, configuration and wiring.
 
-See [architecture and limitations](../slack-bridge-core/docs/architecture.md) for component boundaries and deployment considerations.
+See the [technical specification](../../Tech_Spec.md#slack-bridge-core) for the shared design and the [personal chapter](../../Tech_Spec.md#slack-bridge-variant-personal) for this variant.
