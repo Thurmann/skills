@@ -32,7 +32,7 @@ The supported setup is the systemd deployment in [`../slack-bridge-core/deploy/R
 
 Every command also accepts `--config <path>`. The Slack tokens come from the service environment (`secrets.env`), so no `.env` file is needed. `gh auth setup-git` is not needed either: cloud-init writes the equivalent credential helper to the service user's `.gitconfig`; set your name and GitHub noreply email in it (see the deploy README).
 
-This variant **requires** `githubTokenFile` and works only on managed clones: a missing token file setting, `repositoryRouting.mode: "aliases"` or a `repositories` map is rejected at load.
+This variant **requires** `githubTokenFile` and works only on managed clones; the profile rules and what is rejected at load are in the [technical specification](../../Tech_Spec.md#slack-bridge-variant-personal-cloud).
 
 Trying it locally first (optional, not for production): `npm ci && node src/cli.js init` creates `config.json` and `.env` in `~/.config/fix-code-personal-cloud-bridge/` (or `$XDG_CONFIG_HOME/...`). Without `--config`, lookup is `FIX_CODE_PERSONAL_CLOUD_CONFIG`, `./config.json`, then that directory. A `.env` beside the config is loaded; variables already in the environment win. You still need a `githubTokenFile`.
 
@@ -64,7 +64,7 @@ Grant the token access to only the repositories the bridge should change, with t
 - **Metadata:** read (required)
 - **Workflows:** read and write, optional, only if tasks may edit `.github/workflows/*`
 
-In user mode the file has no age limit. `doctor` checks that it exists and contains a token, then runs `gh auth status` with the token supplied as `GH_TOKEN`. Only `gh` and `git` ever receive the token; coding runtimes, the Git helper and other subprocesses get none, and `GH_TOKEN`/`GITHUB_TOKEN` from the environment are ignored when the file is set. Do not run `gh auth login` on this VM.
+`doctor` checks that the token file exists and contains a token. Do not run `gh auth login` on this VM. How the token is supplied to `gh` and `git` is described in the [technical specification](../../Tech_Spec.md#slack-bridge-variant-personal-cloud).
 
 ## Model credentials
 
@@ -95,13 +95,7 @@ For Codex, put `OPENAI_API_KEY` in the service environment. The example also lis
 
 ### One command on Azure: `scripts/azure-up.sh`
 
-`scripts/azure-up.sh` does the whole Azure setup below in one run, reusing your local personal bridge's Slack setup:
-
-- From `~/.config/fix-code-bridge/config.json` (`--bridge-config`): `teamId`, `allowedUsers`, `allowedChannels`, `operators`, `timeoutMs`, `maxRepairRounds`, `statusIntervalMs` and `repositoryRouting.allowedOwners`/`channelOwners`. Everything else comes from `config.example.json`, and the result is checked with the bridge's own config loader.
-- From `~/.config/fix-code-bridge/.env` (`--slack-env`): `SLACK_BOT_TOKEN` and `SLACK_APP_TOKEN`.
-- Your GitHub login, name and noreply email (from `gh api user`) for `allowedOwners`, when empty, and the VM's commit identity.
-
-It creates a tagged resource group, an RBAC Key Vault (you get Key Vault Secrets Officer on it), and the outbound-only VM from the shared cloud-init. It stores `slack-bot-token`, `slack-app-token`, `github-pat` and, if exported, `anthropic-api-key`; values are piped to `az`, never put on argv. It grants the VM Key Vault Secrets User, and Cognitive Services User when you set `FOUNDRY_RESOURCE_ID`. Then it waits for cloud-init, writes `/etc/slack-fix-code-personal-cloud-bridge/{config.json,deploy.env,bridge.env}` and the git identity with `az vm run-command`, installs the Claude CLI, and starts the service.
+`scripts/azure-up.sh` does the whole Azure setup below in one run, reusing your local personal bridge's Slack setup (its config and `.env`) and your GitHub identity from `gh`. It creates a tagged resource group, a Key Vault and the outbound-only VM, stores the secrets (values are never put on argv), writes the config on the VM and starts the service. What it reads, creates and writes is listed in the [technical specification](../../Tech_Spec.md#slack-bridge-variant-personal-cloud).
 
 ```bash
 cp scripts/azure.env.example scripts/azure.env   # optional; every key has a default

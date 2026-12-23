@@ -139,10 +139,7 @@ Instead of a personal `gh` login or a bot account, the company copy can act as a
 ```
 
 - `githubAuth` is `"user"` (default) or `"app"`. In app mode `githubTokenFile` is required, because installation tokens expire after one hour. The file must contain exactly one token.
-- In user mode, `githubTokenFile` is optional and then holds a personal access token. The file is read the same way, but no age check applies.
-- The bridge reads the token file on every `gh` and `git` spawn, so a refreshed token takes effect without a restart. In app mode a file older than 60 minutes fails the spawn with a message that names the path only and never the token. `doctor` fails its `GitHub token file` check once the file is older than 55 minutes, which leaves headroom before the 60-minute spawn limit.
-- With a token file set, the `GH_TOKEN` and `GITHUB_TOKEN` environment variables are ignored. Only `gh` and `git` receive a token. The Python Git helper, the coding CLIs and every other subprocess get none.
-- `forwardGitHubAuth` is rejected together with `githubTokenFile`. Coding runtimes never receive a GitHub token; only the bridge's publisher pushes and creates pull requests.
+- The token file must be refreshed well within 60 minutes: in app mode a token file older than 60 minutes fails the spawn, and `doctor` warns earlier. Only `gh` and `git` receive the token, and `GH_TOKEN`/`GITHUB_TOKEN` from the environment are ignored. How the file is read, the exact limits, `forwardGitHubAuth` and installation checks are in the [technical specification](../../Tech_Spec.md#slack-bridge-variant-company).
 - Token refresh is outside the bridge. A root-run systemd timer mints an installation token every 30 minutes from the app's private key and writes the file atomically with mode `0640`, group-owned by the bridge user. The private key stays root-only and is never readable by the bridge user.
 - Run this once as the bridge user, after the token timer has written the file, so `git` asks `gh` for credentials:
 
@@ -152,14 +149,13 @@ Instead of a personal `gh` login or a bot account, the company copy can act as a
 
   This only writes git's credential helper (`!gh auth git-credential`) to the Git configuration. No token is stored there. At runtime `gh` reads the `GH_TOKEN` that the bridge supplies on each spawn, so no `gh` login is needed. Do not run `gh auth login` in app mode.
 - App permissions: Contents (read and write), Pull requests (read and write), Issues (read and write), and Metadata (read). Workflows (read and write) is optional and needed only if tasks may edit `.github/workflows/*`. Disable the webhook, because the bridge uses Slack Socket Mode. Install the app on selected repositories only; adding a repository to the installation onboards it.
-- Discovery and revalidation: in app mode, channel routing searches `/installation/repositories` rather than `/user/repos`. An installation token can read any public repository through `/repos/...`, so when a job is prepared the bridge also checks that the bound repository is in the installation. The archived, disabled, identity and default-branch checks are unchanged.
 - Commits are attributed to `<app-slug>[bot]`, with the email `<bot-id>+<app-slug>[bot]@users.noreply.github.com`. Set it as `user.name` and `user.email` in the bridge user's Git configuration.
 
 Setting `githubAuth` to `"user"` keeps the personal-account behavior from earlier sections, with no age check on the token file.
 
 ## Claude via Vertex AI or Microsoft Foundry
 
-A company deployment can run Claude through its cloud provider. The bot then needs no model API key. Put the non-secret settings in the bridge's service environment (an `EnvironmentFile` read by systemd), and list their names under `runtimes.claude.env` so the bridge forwards them to the Claude CLI. Other variables are not forwarded.
+A company deployment can run Claude through its cloud provider. The bot then needs no model API key. Put the non-secret settings in the bridge's service environment (an `EnvironmentFile` read by systemd), and list their names under `runtimes.claude.env` so the bridge forwards them to the Claude CLI. Which variables are forwarded is described in the [technical specification](../../Tech_Spec.md#slack-bridge-variant-company).
 
 For Vertex AI:
 
