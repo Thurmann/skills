@@ -137,7 +137,7 @@ These behave the same as in the local personal bridge. See its sections for the 
 
 ## Architecture and tests
 
-The architecture notes are in [`../slack-bridge-core/docs/architecture.md`](../slack-bridge-core/docs/architecture.md), which applies to all variants. Shared tests live in `../slack-bridge-core` (`cd ../slack-bridge-core && npm test`). Run the checks with:
+The shared design is in the [technical specification](../../Tech_Spec.md#slack-bridge-core), and this variant's differences are in its [personal cloud chapter](../../Tech_Spec.md#slack-bridge-variant-personal-cloud). Shared tests live in `../slack-bridge-core` (`cd ../slack-bridge-core && npm test`). Run the checks with:
 
 ```bash
 npm run check
