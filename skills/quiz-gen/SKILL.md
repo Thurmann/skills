@@ -18,6 +18,13 @@ Use the user's requested topic, source material, question count, output location
    For `Match`, use 3–6 left items of one kind and right items of one kind, each right item a plausible partner for every left item. Add one or two unused right items as distractors so the last pair cannot be found by elimination, and scramble the key so it does not follow the list order (avoid `1-A, 2-B, 3-C`). Each left item gets exactly one partner; reuse a right item only when the stem says letters may be used more than once. Keep the stem a plain instruction such as “Match each command to what it does.”, since a metadata question template replaces the engine's default “match each numbered option to a lettered option” hint.
 
    Add an `explanation` to each mapping unless the user opted out: one to three sentences on why the key is right and, for choice questions, why the most tempting distractor is wrong (for `Match`, the most confusable pair). Refer to options by content, not position, because answers may be shuffled.
+
+   Randomize option order mechanically, not by hand, because drafting order leaks into position (the correct option written first, the same concept always written first). PracticeCore can shuffle options at runtime, but learners often practice with shuffling off, so the file order is what they see. Do this for every file:
+
+   - `MultipleChoice`: decide each item's correct position by a shuffled, balanced list of slots (each position used about equally in the file), then shuffle the distractors around it. Avoid the same correct position more than twice in a row, and never let one position hold a clear majority in a file or across a set of files.
+   - `MultiAnswer`: shuffle all options, so the correct ones are not grouped at the start.
+   - `Match`: shuffle the left items too, not only the right items, keeping each left item with its partner. When several `Match` items in a file (or a set of files) share right items, such as the same categories, check that a recurring left concept does not keep the same number and a recurring right item does not keep the same or neighbouring letters; reshuffle until both vary.
+   - Use a seeded random generator so a rebuild is reproducible. After rewriting options in later steps, rerun the same shuffle instead of placing replacements by hand.
 2. Independently rank the options for each item using only these answer-choice cues:
 
    - The correct option stands out because it is longer or more detailed.
@@ -51,5 +58,5 @@ Before delivery:
 - Verify every leniency value is a string holding a number from 0 to 100, and that items with short or near-identical accepted answers do not rely on a lenient match.
 - Check that stem Markdown stays within the supported subset and reads well as plain text, and that no stem starts a line with an unintended `1. ` list marker.
 - Check for duplicate or near-duplicate stems and verify keys after any option reordering.
-- Balance answer positions (and, for `Match`, avoid keys that follow list order) when the quiz format and question count make that practical.
+- Check answer positions with a script, not by eye, and report the counts: for each file, how often each `correctChoice` position is correct (roughly equal, with no position more than twice in a row) and, across the files you deliver together, the same totals. For `Match`, list each recurring left concept's number and each recurring right item's letter across items, and reshuffle if either stays the same or clusters; also avoid keys that follow list order.
 - Report the output file, question count, question types used, and any remaining limitations.
