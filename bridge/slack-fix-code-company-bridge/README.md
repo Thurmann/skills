@@ -138,8 +138,8 @@ Instead of a personal `gh` login or a bot account, the company copy can act as a
 "githubTokenFile": "/run/fix-code-bridge/gh-token"
 ```
 
-- `githubAuth` is `"user"` (default) or `"app"`. In app mode `githubTokenFile` is required, because installation tokens expire after one hour. The file must contain exactly one token.
-- The token file must be refreshed well within 60 minutes: in app mode a token file older than 60 minutes fails the spawn, and `doctor` warns earlier. Only `gh` and `git` receive the token, and `GH_TOKEN`/`GITHUB_TOKEN` from the environment are ignored. How the file is read, the exact limits, `forwardGitHubAuth` and installation checks are in the [technical specification](../../Tech_Spec.md#slack-bridge-variant-company).
+- `githubAuth` is `"user"` (default) or `"app"`. In app mode `githubTokenFile` is required, because installation tokens expire after one hour. The file must contain exactly one token. In user mode `githubTokenFile` may instead hold a personal token, with no age check.
+- The token file must be refreshed well within 60 minutes: in app mode a token file older than 60 minutes fails the spawn, and the `doctor` token-file check fails (exit code 1) once the file is older than 55 minutes. Only `gh` and `git` receive the token, and `GH_TOKEN`/`GITHUB_TOKEN` from the environment are ignored. How the file is read, the exact limits, `forwardGitHubAuth` and installation checks are in the [technical specification](../../Tech_Spec.md#slack-bridge-variant-company).
 - Token refresh is outside the bridge. A root-run systemd timer mints an installation token every 30 minutes from the app's private key and writes the file atomically with mode `0640`, group-owned by the bridge user. The private key stays root-only and is never readable by the bridge user.
 - Run this once as the bridge user, after the token timer has written the file, so `git` asks `gh` for credentials:
 
@@ -296,7 +296,7 @@ A merged/closed PR needs a new top-level task and a new branch. A PR that is alr
 
 ## Execution and Git behavior
 
-One worker runs at a time, so Slack tasks are queued one after another, and each task gets its own isolated worktree. The bridge pushes only the task branch and opens or reuses a pull request (ready for review when verified, otherwise a draft). When a task fails or is interrupted, the Slack message lists the artifact folder, each phase's session ID and, for Claude and Codex, a command to open the last session locally, for example `cd <worktree> && claude --resume <session-id> --fork-session`; session IDs are saved under `<stateDir>/artifacts/<task>/<job>/runner-*.json`. The guard, phases, review, sessions and publisher are described in the [technical specification](../../Tech_Spec.md#execution-and-git-behavior).
+One worker runs at a time, so Slack tasks are queued one after another, and each task gets its own isolated worktree. The bridge pushes only the task branch and opens or reuses a pull request (ready for review when verified, otherwise a draft). When a task fails or is interrupted, the Slack message lists the artifact folder, each phase's session ID and, for Claude and Codex, a command to open the last session locally, for example `cd <worktree> && claude --resume <session-id> --fork-session`; session IDs are saved under `<stateDir>/artifacts/<task>/<job>/runner-*.json`. The bridge is for trusted users of this coding account; do not authorize untrusted people to operate it (see the [security boundaries](../../Tech_Spec.md#security-boundaries)). The guard, phases, review, sessions and publisher are described in the [technical specification](../../Tech_Spec.md#execution-and-git-behavior).
 
 ## Recovery and reply delivery
 

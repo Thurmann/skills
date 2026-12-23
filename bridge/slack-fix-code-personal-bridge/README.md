@@ -219,7 +219,7 @@ A merged/closed PR needs a new top-level task and a new branch. A PR that is alr
 
 ## Execution and Git behavior
 
-One worker runs at a time, so Slack tasks are queued one after another, and each task gets its own isolated worktree. The bridge pushes only the task branch and opens or reuses a pull request (ready for review when verified, otherwise a draft). When a task fails or is interrupted, the Slack message lists the artifact folder, each phase's session ID and, for Claude and Codex, a command to open the last session locally, for example `cd <worktree> && claude --resume <session-id> --fork-session`; session IDs are saved under `<stateDir>/artifacts/<task>/<job>/runner-*.json`. The guard, phases, review, sessions and publisher are described in the [technical specification](../../Tech_Spec.md#execution-and-git-behavior).
+One worker runs at a time, so Slack tasks are queued one after another, and each task gets its own isolated worktree. The bridge pushes only the task branch and opens or reuses a pull request (ready for review when verified, otherwise a draft). When a task fails or is interrupted, the Slack message lists the artifact folder, each phase's session ID and, for Claude and Codex, a command to open the last session locally, for example `cd <worktree> && claude --resume <session-id> --fork-session`; session IDs are saved under `<stateDir>/artifacts/<task>/<job>/runner-*.json`. The bridge is for trusted users of this coding account; do not authorize untrusted people to operate it (see the [security boundaries](../../Tech_Spec.md#security-boundaries)). The guard, phases, review, sessions and publisher are described in the [technical specification](../../Tech_Spec.md#execution-and-git-behavior).
 
 ## Recovery and reply delivery
 
