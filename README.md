@@ -34,7 +34,7 @@ Start a new agent session after installation so it discovers the updated skills.
 
 ## Validate
 
-Run `scripts/validate-skills.sh`. It uses Codex's `skill-creator` validator when Python with PyYAML is available, and otherwise checks skill frontmatter with Ruby's standard YAML parser.
+Run `scripts/validate-skills.sh`. It requires Codex's `skill-creator` validator at `${CODEX_HOME:-~/.codex}/skills/.system/skill-creator/scripts/quick_validate.py` and exits 2 when that file is missing; with it present, the validator runs when Python has PyYAML, otherwise skill frontmatter is checked with Ruby's standard YAML parser. Details are in [`Tech_Spec.md`](Tech_Spec.md#validate-skillssh).
 
 ## Licensing
 
