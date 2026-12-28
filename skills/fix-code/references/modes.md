@@ -38,7 +38,7 @@ Optimized for speed and the lowest token usage.
 - No coordinator plan beyond a few lines, no tester, no reviewer. No multi-agent fan-out, persistent plan record, or progress files.
 - Test first, kept minimal: where a practical test path exists, add the smallest test for the change and see it fail before the edit (see the test-first gate in SKILL.md).
 - Keep context small: read only the files needed, and skip broad exploration.
-- Verify with the narrowest check that proves the behavior (the targeted test, a build, or one CLI/UI check), and also run the complete test suite after the change (see the full test suite gate in SKILL.md, including the CI-environment run). Small context never means skipping the full suite.
+- Verify with the narrowest check that proves the behavior (the targeted test, a build, or one CLI/UI check), and also run the complete test suite after the change (see the full test suite gate in SKILL.md, including the CI-environment run). Small context never means skipping the full suite on its own initiative; the final run is cancellable by the human, and repository instructions may narrow it (see the Simple-mode rule in the gate).
 - **Escalate** to Medium (or Advanced if it qualifies) and report why if any of these appear: the change needs more than about 6 logic files (4 + 50%), a new interface or dependency, a risk flag, a failing fix that is not obvious after one repair, or an unclear root cause. Keep the existing branch and commits; continue under the new mode's rules. If the task is still in place, relocate it to a worktree first, for Medium as well as Advanced (see Mode changes).
 
 ## Medium
