@@ -9,7 +9,7 @@ Use this skill when creating or revising a quiz consumed by PracticeCore, includ
 
 ## Inputs
 
-Use the user's requested topic, source material, question count, output location, difficulty, and whether to include explanations (default: include one per item). If a count is not specified, ask only when the surrounding task does not imply one. Check existing quiz files or supplied material for topic coverage and question overlap before drafting. Write new items rather than copying source questions unless the user asks for reuse.
+Use the user's requested topic, source material, question count, output location, difficulty, and whether to include explanations (default: include one per item). If a count is not specified, ask only when the surrounding task does not imply one. Check existing quiz files or supplied material for topic coverage and question overlap before drafting. Write new items rather than copying source questions unless the user asks for reuse. When the user supplies official sample or exam questions, use them as a source for wording and style (stem length, phrasing such as “Pick two”, level of detail), not as items to copy.
 
 ## Draft and review workflow
 
@@ -18,6 +18,8 @@ Use the user's requested topic, source material, question count, output location
    For `Match`, use 3–6 left items of one kind and right items of one kind, each right item a plausible partner for every left item. Add one or two unused right items as distractors so the last pair cannot be found by elimination, and scramble the key so it does not follow the list order (avoid `1-A, 2-B, 3-C`). Each left item gets exactly one partner; reuse a right item only when the stem says letters may be used more than once. Keep the stem a plain instruction such as “Match each command to what it does.”, since a metadata question template replaces the engine's default “match each numbered option to a lettered option” hint.
 
    Add an `explanation` to each mapping unless the user opted out: one to three sentences on why the key is right and, for choice questions, why the most tempting distractor is wrong (for `Match`, the most confusable pair). Refer to options by content, not position, because answers may be shuffled.
+
+   Use official wording for definitions. When a stem or option states what a specific setting, API, command, or concept does, take the description from the product's official documentation or official course material, quoted or closely followed, even when that makes the item easier to guess. Do not paraphrase a definition into vaguer words to hide the key; learners must recognize the wording the real exam and documentation use. Make the distractors the official descriptions of other, confusable settings or concepts (for example, Kafka's own descriptions of `session.timeout.ms` and `max.poll.interval.ms`), so the item tests which description belongs to which name.
 
    Randomize option order mechanically, not by hand, because drafting order leaks into position (the correct option written first, the same concept always written first). PracticeCore can shuffle options at runtime, but learners often practice with shuffling off, so the file order is what they see. Do this for every file:
 
@@ -31,16 +33,16 @@ Use the user's requested topic, source material, question count, output location
    - Distractors introduce unrelated topics or concepts.
    - The correct answer can be guessed through general-knowledge elimination without understanding the quiz topic.
 
-   Ask reviewers to estimate cue-based likelihoods. Treat any option above 50% as a rewrite candidate. Check factual accuracy and the answer key separately from cue scoring.
+   Ask reviewers to estimate cue-based likelihoods. Treat any option above 50% as a rewrite candidate, except when the cue comes only from official wording (the option quotes or follows the official definition the stem asks about): accept that flag instead of paraphrasing, and fix any other cue in the item. Check factual accuracy and the answer key separately from cue scoring.
 
    For `MultiAnswer`, assess each option's apparent correctness separately; probabilities need not sum to 100%. Apply the rewrite threshold to cue-revealed correct options, not to legitimate subject knowledge. Review distractors for conspicuous wording that makes them easy to reject.
 
    For `Match`, rank each left item's likely partner among the right items using the same cues; also flag right items whose grammar, length, or wording pairs them with only one left item, and unused distractors that are easy to rule out.
 
-3. For flagged items, generate new distractors that are plausible for someone who understands the broad topic, but wrong for the specific scenario. Keep choices similar in length, grammar, specificity, and subject area. Avoid near-paraphrases and accidental extra correct options; preserve the intended correct set for `MultiAnswer` and the intended pairs for `Match`, recomputing `matches` if either list changes order.
+3. For flagged items, generate new distractors that are plausible for someone who understands the broad topic, but wrong for the specific scenario. Keep choices similar in length, grammar, specificity, and subject area. For definition items, prefer official descriptions of confusable settings or concepts over invented ones, and keep the official wording of the correct option. Avoid near-paraphrases and accidental extra correct options; preserve the intended correct set for `MultiAnswer` and the intended pairs for `Match`, recomputing `matches` if either list changes order.
 4. Have a different independent reviewer rank the revised items. Repeat steps 3–4 for `rewrite_rounds` cycles: default **3**, configurable from **0 to 5**. Stop early if no items remain flagged. Never exceed five rewrite cycles. If a strong choice set cannot be made, rephrase the stem or replace the item with a clearer topic question.
    Rankers see stems and options only, never explanations, because an explanation reveals the key.
-5. After the final ranking pass, update each explanation to match the final options and key, then do a language cleanup pass across every stem, option, and explanation. Remove ambiguous pronouns, hidden assumptions, awkward wording, and accidental clues; preserve meaning, correct answers, and keys. Check technical claims against authoritative sources when accuracy is uncertain or version-sensitive.
+5. After the final ranking pass, update each explanation to match the final options and key, then do a language cleanup pass across every stem, option, and explanation. Remove ambiguous pronouns, hidden assumptions, awkward wording, and accidental clues; preserve meaning, correct answers, keys, and official wording of definitions. Check technical claims against authoritative sources when accuracy is uncertain or version-sensitive.
 
 When using subagents, keep rankers independent of the generator, give all agents the same quiz version, and use the same model for each role. If the user specifies a model, follow that preference; otherwise use the cheapest, most efficient model consistently, e.g. GPT-6-Luna.
 
